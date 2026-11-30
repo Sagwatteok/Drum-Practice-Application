@@ -19,6 +19,7 @@ import io.github.sagwatteok.drumpractice.core.scoring.HitSource
 import io.github.sagwatteok.drumpractice.core.scoring.Judgment
 import io.github.sagwatteok.drumpractice.feature.practice.InputLoss
 import io.github.sagwatteok.drumpractice.feature.practice.TransportState
+import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -42,6 +44,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MockMappingTest {
+    @Test fun changingExercisesClearsThePreviousAttemptAndWaitsForExplicitPlay() = withPractice { practice, _ ->
+        val transport = practice.rhythm
+        onMain {
+            transport.setBpm(240)
+            transport.setRepeat(false)
+            transport.setAutoMock(true)
+            practice.startRhythm(null)
+        }
+        awaitLesson(practice) { (it.scores[HitSource.MOCK]?.points ?: 0) > 0 }
+
+        val exercise = practiceLibrary.single { it.id == "single-paradiddle" }
+        onMain { practice.selectExercise(exercise) }
+        val selected = awaitLesson(practice) { it.exercise == exercise }
+        assertFalse(selected.running)
+        assertFalse(selected.plan.repeat)
+        assertEquals(50, selected.plan.bpm)
+        assertEquals(0..1, selected.plan.bars)
+        assertEquals(exercise.pattern, selected.plan.pattern)
+        assertNull(selected.position)
+        assertNull(selected.clockSource)
+        assertTrue(selected.scores.isEmpty())
+        assertEquals(InputLoss(), selected.inputLoss)
+        assertNull(runBlocking { withTimeoutOrNull(300) { transport.snapshot.first { it.running } } })
+
+        onMain {
+            transport.setBpm(240)
+            practice.startRhythm(null)
+        }
+        awaitLesson(practice) { it.position?.bar == null && it.position?.beat == 1 }
+        val scored = awaitLesson(practice) { (it.scores[HitSource.MOCK]?.points ?: 0) > 0 }
+        assertEquals(Drum.SNARE, scored.scores[HitSource.MOCK]?.last?.drum)
+        assertEquals(0, scored.scores[HitSource.USB]?.points)
+        runBlocking { withTimeout(5_000) { transport.stopForNavigation() } }
+        assertFalse(transport.snapshot.value.running)
+    }
+
     @Test fun overloadKeepsAcceptedChordsAndMarksOnlyTheAffectedAttempt() {
         val executor = Executors.newSingleThreadExecutor()
         executor.asCoroutineDispatcher().use { worker ->

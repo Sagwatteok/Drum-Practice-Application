@@ -23,6 +23,7 @@ import io.github.sagwatteok.drumpractice.core.midi.MidiPort
 import io.github.sagwatteok.drumpractice.core.midi.UsbMidiInput
 import io.github.sagwatteok.drumpractice.core.scoring.HitSource
 import io.github.sagwatteok.drumpractice.feature.practice.InputLoss
+import io.github.sagwatteok.drumpractice.feature.practice.PracticeExercise
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeEventQueue
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeTransport
 import io.github.sagwatteok.drumpractice.feature.practice.UsbObservation
@@ -204,6 +205,12 @@ class PracticeViewModel internal constructor(
         audio.stop()
         stopMock()
         rhythm.start(preferredDeviceId)
+    }
+
+    fun selectExercise(exercise: PracticeExercise) {
+        audio.stop()
+        stopMock()
+        rhythm.selectExercise(exercise)
     }
 
     fun playAudioProbe(preferredDeviceId: Int?) {

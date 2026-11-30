@@ -32,6 +32,8 @@ class MetronomePlayer(context: Context) {
     suspend fun play(plan: PracticePlan, preferredDeviceId: Int?, onReading: (MetronomeReading) -> Unit) =
         streamLock.withLock { playStream(plan, preferredDeviceId, onReading) }
 
+    internal suspend fun awaitIdle() = streamLock.withLock { Unit }
+
     private suspend fun playStream(
         plan: PracticePlan,
         preferredDeviceId: Int?,

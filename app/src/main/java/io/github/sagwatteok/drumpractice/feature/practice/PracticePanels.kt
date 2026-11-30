@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.scoring.HitSource
@@ -55,7 +56,14 @@ fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
 }
 
 @Composable
-fun LessonPlayback(state: TransportState, start: () -> Unit, stop: () -> Unit, compact: Boolean) {
+fun LessonPlayback(
+    state: TransportState,
+    start: () -> Unit,
+    stop: () -> Unit,
+    openLibrary: () -> Unit,
+    compact: Boolean,
+    navigationPending: Boolean,
+) {
     val position = state.position
     val status = when {
         position == null -> state.message.ifBlank { "연습 대기 중" }
@@ -64,37 +72,51 @@ fun LessonPlayback(state: TransportState, start: () -> Unit, stop: () -> Unit, c
     }
     val positionText = "${state.plan.bpm} BPM · $status"
     val loss = state.inputLoss
+    val warning = if (loss.packets > 0) {
+        "신뢰도 저하 · 입력 패킷 ${loss.packets}개, 채점 타격 ${loss.noteOns}개 누락"
+    } else null
     if (compact) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(state.plan.pattern.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            PlaybackButtons(state, start, stop)
+            Column(Modifier.weight(1f)) {
+                Text(state.plan.pattern.title, style = MaterialTheme.typography.titleLarge)
+                Text(state.exercise.objective, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
+                ExerciseGuide(state.exercise, compact = true)
+            }
+            PlaybackButtons(state, start, stop, openLibrary, navigationPending)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(positionText, style = MaterialTheme.typography.titleMedium)
             Text(repeatDescription(state), style = MaterialTheme.typography.titleMedium)
+            if (warning != null) {
+                Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     } else {
-        PlaybackButtons(state, start, stop)
+        PlaybackButtons(state, start, stop, openLibrary, navigationPending)
         Text(positionText, style = MaterialTheme.typography.titleMedium)
-    }
-    if (loss.packets > 0) {
-        Text(
-            "신뢰도 저하 · 입력 패킷 ${loss.packets}개, 채점 타격 ${loss.noteOns}개 누락",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        if (warning != null) {
+            Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
 @Composable
-private fun PlaybackButtons(state: TransportState, start: () -> Unit, stop: () -> Unit) {
+private fun PlaybackButtons(
+    state: TransportState,
+    start: () -> Unit,
+    stop: () -> Unit,
+    openLibrary: () -> Unit,
+    navigationPending: Boolean,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(start, enabled = !state.running) { Text("재생") }
+        Button(start, enabled = !state.running && !navigationPending) { Text("재생") }
         OutlinedButton(stop, enabled = state.running) { Text("정지") }
+        OutlinedButton(openLibrary, enabled = !navigationPending) { Text("연습 선택") }
     }
 }
 

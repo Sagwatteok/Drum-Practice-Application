@@ -28,10 +28,14 @@ import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
 
 @Composable
-fun ExerciseGuide(exercise: PracticeExercise) {
+fun ExerciseGuide(exercise: PracticeExercise, compact: Boolean = false) {
+    val style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
     when {
-        exercise.sticking != null -> Text("R 오른손 · L 왼손 안내 — 채점 항목은 드럼과 타이밍입니다.")
-        exercise.notation == ExerciseNotation.FILL -> Text("S 스네어 · T1 높은 탐 · T2 중간 탐 · F 플로어 탐")
+        exercise.sticking != null -> Text(
+            if (compact) "R 오른손 · L 왼손 안내" else "R 오른손 · L 왼손 안내 · 채점 항목은 드럼과 타이밍입니다.",
+            style = style,
+        )
+        exercise.notation == ExerciseNotation.FILL -> Text("S 스네어 · T1 높은 탐 · T2 중간 탐 · F 플로어 탐", style = style)
     }
 }
 
@@ -40,7 +44,7 @@ fun ExerciseScore(state: TransportState, showContext: Boolean) {
     if (showContext) {
         Text(state.exercise.objective)
         ExerciseGuide(state.exercise)
-        Text(repeatDescription(state), style = MaterialTheme.typography.bodyMedium)
+        Text("4/4 · ${repeatDescription(state)}", style = MaterialTheme.typography.bodyMedium)
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bars = state.plan.pattern.bars.indices

@@ -1,6 +1,7 @@
 package io.github.sagwatteok.drumpractice.feature.diagnostics
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -27,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -42,14 +44,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.midi.MidiKind
-import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScore
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCard
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategory
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategoryPicker
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScore
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
 import io.github.sagwatteok.drumpractice.feature.practice.LessonRangeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeMockPads
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
-import io.github.sagwatteok.drumpractice.feature.practice.introPads
+import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
 private val otherPads = Drum.entries - primaryPads.toSet()
@@ -62,12 +67,42 @@ fun PracticeScreen(model: PracticeViewModel) {
     val rhythm by model.rhythm.snapshot.collectAsStateWithLifecycle()
     val inputLoss by model.inputLoss.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(0) }
+    var tabBeforeLesson by rememberSaveable { mutableStateOf(0) }
+    var libraryVisible by rememberSaveable { mutableStateOf(true) }
+    var category by rememberSaveable { mutableStateOf(ExerciseCategory.GROOVES) }
+    var hasSelection by rememberSaveable { mutableStateOf(false) }
+    var openingLibrary by rememberSaveable { mutableStateOf(false) }
+    var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
     val compactLesson = tab == 3 && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val listState = key(tab, compactLesson) { rememberLazyListState() }
+    val listState = key(tab, compactLesson, libraryVisible, category.takeIf { tab == 3 && libraryVisible }) {
+        rememberLazyListState()
+    }
     var preferredOutput by rememberSaveable { mutableStateOf<Int?>(null) }
     var editing by rememberSaveable { mutableStateOf<Drum?>(null) }
     var bpmText by rememberSaveable { mutableStateOf("120") }
     var pattern by rememberSaveable { mutableStateOf(MockPattern.ON_BEAT) }
+
+    LaunchedEffect(openingLibrary) {
+        if (openingLibrary) {
+            model.rhythm.stopForNavigation()
+            libraryVisible = true
+            openingLibrary = false
+        }
+    }
+    LaunchedEffect(pendingExercise, rhythm.exercise.id) {
+        if (pendingExercise == rhythm.exercise.id) {
+            libraryVisible = false
+            hasSelection = true
+            pendingExercise = null
+        }
+    }
+    BackHandler(enabled = tab == 3) {
+        when {
+            openingLibrary || pendingExercise != null -> Unit
+            !libraryVisible -> openingLibrary = true
+            else -> tab = tabBeforeLesson
+        }
+    }
 
     Scaffold { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
@@ -77,7 +112,14 @@ fun PracticeScreen(model: PracticeViewModel) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
-                    FilterChip(tab == index, { tab = index }, label = { Text(title) })
+                    FilterChip(tab == index, {
+                        if (index != 3 && tab == 3) model.rhythm.stop()
+                        if (index == 3 && tab != 3) {
+                            tabBeforeLesson = tab
+                            model.audio.stop()
+                        }
+                        tab = index
+                    }, label = { Text(title) })
                 }
             }
             LazyColumn(
@@ -234,33 +276,57 @@ fun PracticeScreen(model: PracticeViewModel) {
                     }
 
                     3 -> {
-                        item {
-                            Panel(if (compactLesson) null else rhythm.plan.pattern.title, compact = compactLesson) {
-                                LessonPlayback(
-                                    rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
-                                    compact = compactLesson,
-                                )
-                                ExerciseScore(rhythm, showContext = !compactLesson)
+                        if (libraryVisible) {
+                            item {
+                                Panel("연습 선택") {
+                                    ExerciseCategoryPicker(category) { category = it }
+                                    if (hasSelection) {
+                                        TextButton(
+                                            { libraryVisible = false },
+                                            enabled = pendingExercise == null,
+                                        ) { Text("현재 연습 보기") }
+                                    }
+                                }
                             }
-                        }
-                        item {
-                            Panel("재생 설정") {
-                                if (compactLesson) ExerciseGuide(rhythm.exercise)
-                                LessonRangeSettings(rhythm, model.rhythm)
-                                MetronomeSettings(rhythm, model.rhythm)
+                            items(practiceLibrary.filter { it.category == category }, key = { it.id }) { exercise ->
+                                ExerciseCard(
+                                    exercise, hasSelection && exercise.id == rhythm.exercise.id,
+                                    enabled = pendingExercise == null,
+                                ) {
+                                    pendingExercise = exercise.id
+                                    model.selectExercise(exercise)
+                                }
                             }
-                        }
-                        item {
-                            Panel("Mock 패드") {
-                                PracticeMockPads(
-                                    introPads, state.mockConnected && state.mappingReady,
-                                    model::mockHit,
-                                )
+                        } else {
+                            item {
+                                Panel(if (compactLesson) null else rhythm.plan.pattern.title, compact = compactLesson) {
+                                    LessonPlayback(
+                                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
+                                        openLibrary = { openingLibrary = true },
+                                        compact = compactLesson, navigationPending = openingLibrary,
+                                    )
+                                    ExerciseScore(rhythm, showContext = !compactLesson)
+                                }
                             }
-                        }
-                        item {
-                            val scoreTitle = if (rhythm.inputLoss.packets > 0) "채점 · 신뢰도 저하" else "채점"
-                            Panel(scoreTitle) { PracticeScores(rhythm.scores) }
+                            item {
+                                Panel("재생 설정") {
+                                    if (compactLesson) ExerciseGuide(rhythm.exercise)
+                                    LessonRangeSettings(rhythm, model.rhythm)
+                                    MetronomeSettings(rhythm, model.rhythm)
+                                }
+                            }
+                            item {
+                                Panel("Mock 패드") {
+                                    PracticeMockPads(
+                                        rhythm.exercise.drums, state.mockConnected && state.mappingReady,
+                                        model::mockHit,
+                                    )
+                                }
+                            }
+                            item {
+                                val scoreTitle = if (rhythm.inputLoss.packets > 0) "채점 · 신뢰도 저하" else "채점"
+                                Panel(scoreTitle) { PracticeScores(rhythm.scores) }
+                            }
                         }
                     }
                 }
