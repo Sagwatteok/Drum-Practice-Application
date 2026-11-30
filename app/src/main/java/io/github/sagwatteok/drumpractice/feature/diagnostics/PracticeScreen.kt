@@ -42,8 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.midi.MidiKind
-import io.github.sagwatteok.drumpractice.feature.practice.IntroLessonScore
-import io.github.sagwatteok.drumpractice.feature.practice.IntroLessonGuide
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScore
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
 import io.github.sagwatteok.drumpractice.feature.practice.LessonRangeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
@@ -240,12 +240,12 @@ fun PracticeScreen(model: PracticeViewModel) {
                                     rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
                                     compact = compactLesson,
                                 )
-                                IntroLessonScore(rhythm, showContext = !compactLesson)
+                                ExerciseScore(rhythm, showContext = !compactLesson)
                             }
                         }
                         item {
                             Panel("재생 설정") {
-                                if (compactLesson) IntroLessonGuide()
+                                if (compactLesson) ExerciseGuide(rhythm.exercise)
                                 LessonRangeSettings(rhythm, model.rhythm)
                                 MetronomeSettings(rhythm, model.rhythm)
                             }
