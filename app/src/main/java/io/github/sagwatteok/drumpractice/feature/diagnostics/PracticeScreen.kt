@@ -55,6 +55,8 @@ import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeMockPads
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
+import io.github.sagwatteok.drumpractice.feature.practice.defaultExercise
+import io.github.sagwatteok.drumpractice.feature.practice.repeatDescription
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
 private val otherPads = Drum.entries - primaryPads.toSet()
@@ -70,11 +72,12 @@ fun PracticeScreen(model: PracticeViewModel) {
     var tabBeforeLesson by rememberSaveable { mutableStateOf(0) }
     var libraryVisible by rememberSaveable { mutableStateOf(true) }
     var category by rememberSaveable { mutableStateOf(ExerciseCategory.GROOVES) }
+    var libraryCategoryOpen by rememberSaveable { mutableStateOf(false) }
     var hasSelection by rememberSaveable { mutableStateOf(false) }
     var openingLibrary by rememberSaveable { mutableStateOf(false) }
     var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
-    val compactLesson = tab == 3 && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val listState = key(tab, compactLesson, libraryVisible, category.takeIf { tab == 3 && libraryVisible }) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val listState = key(tab, landscape, libraryVisible, libraryCategoryOpen) {
         rememberLazyListState()
     }
     var preferredOutput by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -105,25 +108,35 @@ fun PracticeScreen(model: PracticeViewModel) {
     }
 
     Scaffold { insets ->
+        val compactLesson = tab == 3 && landscape
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
             if (!compactLesson) {
                 Text("Drum Practice", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineMedium)
                 Text(midi.active?.name?.let { "MIDI 연결 · $it" } ?: midi.status)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
+                        FilterChip(tab == index, {
+                            if (index != 3 && tab == 3) model.rhythm.stop()
+                            if (index == 3 && tab != 3) {
+                                tabBeforeLesson = tab
+                                model.audio.stop()
+                            }
+                            tab = index
+                        }, label = { Text(title) })
+                    }
+                }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
-                    FilterChip(tab == index, {
-                        if (index != 3 && tab == 3) model.rhythm.stop()
-                        if (index == 3 && tab != 3) {
-                            tabBeforeLesson = tab
-                            model.audio.stop()
-                        }
-                        tab = index
-                    }, label = { Text(title) })
+            if (compactLesson && !libraryVisible) {
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LessonPlayback(
+                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
+                        openLibrary = { openingLibrary = true },
+                        compact = true, navigationPending = openingLibrary, usbConnected = midi.active != null,
+                    )
                 }
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp),
@@ -277,40 +290,74 @@ fun PracticeScreen(model: PracticeViewModel) {
 
                     3 -> {
                         if (libraryVisible) {
-                            item {
-                                Panel("연습 선택") {
-                                    ExerciseCategoryPicker(category) { category = it }
-                                    if (hasSelection) {
-                                        TextButton(
-                                            { libraryVisible = false },
-                                            enabled = pendingExercise == null,
-                                        ) { Text("현재 연습 보기") }
+                            if (libraryCategoryOpen) {
+                                item {
+                                    Column {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton({ libraryCategoryOpen = false }) { Text("카테고리") }
+                                            if (hasSelection) {
+                                                TextButton({ libraryVisible = false }, enabled = pendingExercise == null) {
+                                                    Text("현재 연습 보기")
+                                                }
+                                            }
+                                        }
+                                        Text(category.label, style = MaterialTheme.typography.titleLarge)
                                     }
                                 }
-                            }
-                            items(practiceLibrary.filter { it.category == category }, key = { it.id }) { exercise ->
-                                ExerciseCard(
-                                    exercise, hasSelection && exercise.id == rhythm.exercise.id,
-                                    enabled = pendingExercise == null,
-                                ) {
-                                    pendingExercise = exercise.id
-                                    model.selectExercise(exercise)
+                                items(practiceLibrary.filter { it.category == category }, key = { it.id }) { exercise ->
+                                    ExerciseCard(
+                                        exercise, hasSelection && exercise.id == rhythm.exercise.id,
+                                        enabled = pendingExercise == null,
+                                    ) {
+                                        pendingExercise = exercise.id
+                                        model.selectExercise(exercise)
+                                    }
+                                }
+                            } else {
+                                item {
+                                    ExerciseCategoryPicker(
+                                        category = category,
+                                        current = rhythm.exercise.takeIf { hasSelection },
+                                        enabled = pendingExercise == null,
+                                        onSelect = {
+                                            category = it
+                                            libraryCategoryOpen = true
+                                        },
+                                        onContinue = {
+                                            if (hasSelection) libraryVisible = false
+                                            else {
+                                                pendingExercise = defaultExercise.id
+                                                model.selectExercise(defaultExercise)
+                                            }
+                                        },
+                                        onInputSettings = { tab = 2 },
+                                    )
                                 }
                             }
                         } else {
                             item {
-                                Panel(if (compactLesson) null else rhythm.plan.pattern.title, compact = compactLesson) {
-                                    LessonPlayback(
-                                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
-                                        openLibrary = { openingLibrary = true },
-                                        compact = compactLesson, navigationPending = openingLibrary,
-                                    )
-                                    ExerciseScore(rhythm, showContext = !compactLesson)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!compactLesson) {
+                                        Text(rhythm.plan.pattern.title, style = MaterialTheme.typography.headlineSmall)
+                                        LessonPlayback(
+                                            rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
+                                            openLibrary = { openingLibrary = true },
+                                            compact = false, navigationPending = openingLibrary,
+                                            usbConnected = midi.active != null,
+                                        )
+                                    }
+                                    ExerciseScore(rhythm, showContext = !compactLesson, landscape = compactLesson)
+                                    if (compactLesson) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            Text(repeatDescription(rhythm), style = MaterialTheme.typography.labelLarge)
+                                            ExerciseGuide(rhythm.exercise, compact = true)
+                                        }
+                                    }
                                 }
                             }
                             item {
                                 Panel("재생 설정") {
-                                    if (compactLesson) ExerciseGuide(rhythm.exercise)
+                                    if (compactLesson) Text(rhythm.exercise.objective)
                                     LessonRangeSettings(rhythm, model.rhythm)
                                     MetronomeSettings(rhythm, model.rhythm)
                                 }

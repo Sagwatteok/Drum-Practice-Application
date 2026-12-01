@@ -48,7 +48,7 @@ fun ExerciseGuide(exercise: PracticeExercise, compact: Boolean = false) {
 }
 
 @Composable
-fun ExerciseScore(state: TransportState, showContext: Boolean) {
+fun ExerciseScore(state: TransportState, showContext: Boolean, landscape: Boolean) {
     if (showContext) {
         Text(state.exercise.objective)
         ExerciseGuide(state.exercise)
@@ -56,9 +56,16 @@ fun ExerciseScore(state: TransportState, showContext: Boolean) {
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bars = state.plan.pattern.bars.indices
-        if (maxWidth >= 600.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                bars.forEach { bar -> LessonMeasure(state, bar, Modifier.weight(1f)) }
+        if (landscape || maxWidth >= 600.dp) {
+            Column(Modifier.fillMaxWidth().background(scorePaper, RoundedCornerShape(15.dp)).padding(12.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Text("4/4", Modifier.padding(end = 10.dp), color = scoreInk,
+                        style = MaterialTheme.typography.labelLarge)
+                    bars.forEach { bar -> LessonMeasure(state, bar, Modifier.weight(1f), sharedPaper = true) }
+                }
+                if (Drum.CLOSED_HI_HAT in state.exercise.drums) {
+                    Text("× 닫힌 하이햇", color = scoreInk, style = MaterialTheme.typography.labelSmall)
+                }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -69,7 +76,12 @@ fun ExerciseScore(state: TransportState, showContext: Boolean) {
 }
 
 @Composable
-private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier = Modifier) {
+private fun LessonMeasure(
+    state: TransportState,
+    index: Int,
+    modifier: Modifier = Modifier,
+    sharedPaper: Boolean = false,
+) {
     val activeStep = state.position?.takeIf { it.bar == index }?.stepInBar
     val activeBeat = activeStep?.div(STEPS_PER_BEAT)
     val looped = state.plan.repeat && index in state.plan.bars
@@ -100,10 +112,16 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
     }.joinToString(", ")
 
     val shape = RoundedCornerShape(10.dp)
-    Column(modifier.fillMaxWidth().background(scorePaper, shape).border(1.dp, outline, shape).padding(8.dp)) {
-        Text(barLabel, color = scoreInk, style = MaterialTheme.typography.labelLarge)
+    val paper = if (sharedPaper) Modifier else Modifier.background(scorePaper, shape).border(1.dp, outline, shape).padding(8.dp)
+    Column(modifier.fillMaxWidth().then(paper)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = if (sharedPaper) 6.dp else 0.dp)) {
+            Text(barLabel, Modifier.weight(1f), color = scoreInk, style = MaterialTheme.typography.labelLarge)
+            if (sharedPaper && activeStep != null) {
+                Text("현재 마디", color = cursor, style = MaterialTheme.typography.labelMedium)
+            }
+        }
         Canvas(
-            Modifier.fillMaxWidth().height(82.dp).semantics {
+            Modifier.fillMaxWidth().height(if (sharedPaper) 104.dp else 82.dp).semantics {
                 contentDescription = "$barLabel 악보. $description"
             },
         ) {
@@ -182,11 +200,13 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
         }
         Row(Modifier.fillMaxWidth()) {
             repeat(STEPS_PER_BAR) { step ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                val current = activeBeat == step / STEPS_PER_BEAT
+                val highlight = if (sharedPaper && current) Modifier.background(beatBackground) else Modifier
+                Column(Modifier.weight(1f).then(highlight), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         if (step % STEPS_PER_BEAT == 0) (step / STEPS_PER_BEAT + 1).toString() else "&",
                         textAlign = TextAlign.Center,
-                        color = if (activeBeat == step / STEPS_PER_BEAT) cursor else ink,
+                        color = if (current) cursor else ink,
                         style = MaterialTheme.typography.labelMedium,
                     )
                     val cue = when {
