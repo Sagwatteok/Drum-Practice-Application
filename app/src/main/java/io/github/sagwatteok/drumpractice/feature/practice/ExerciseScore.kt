@@ -1,6 +1,7 @@
 package io.github.sagwatteok.drumpractice.feature.practice
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -26,6 +28,12 @@ import androidx.compose.ui.unit.dp
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
+
+private val scorePaper = Color(0xFFF5F1EA)
+private val scoreInk = Color(0xFF261E32)
+private val scoreStaff = Color(0xFF9D92A6)
+private val scoreBeat = Color(0xFFE5D8EB)
+private val scoreCursor = Color(0xFF624472)
 
 @Composable
 fun ExerciseGuide(exercise: PracticeExercise, compact: Boolean = false) {
@@ -66,10 +74,10 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
     val activeBeat = activeStep?.div(STEPS_PER_BEAT)
     val looped = state.plan.repeat && index in state.plan.bars
     val colors = MaterialTheme.colorScheme
-    val ink = colors.onSurface
-    val line = colors.outline
-    val beatBackground = colors.primaryContainer
-    val cursor = colors.primary
+    val ink = scoreInk
+    val line = scoreStaff
+    val beatBackground = scoreBeat
+    val cursor = scoreCursor
     val notes = state.plan.pattern.bars[index]
     val exercise = state.exercise
     val outline = when {
@@ -91,10 +99,9 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
         "$subdivision $sound$hand"
     }.joinToString(", ")
 
-    Column(
-        modifier.fillMaxWidth().border(1.dp, outline, RoundedCornerShape(10.dp)).padding(8.dp),
-    ) {
-        Text(barLabel, style = MaterialTheme.typography.labelLarge)
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.fillMaxWidth().background(scorePaper, shape).border(1.dp, outline, shape).padding(8.dp)) {
+        Text(barLabel, color = scoreInk, style = MaterialTheme.typography.labelLarge)
         Canvas(
             Modifier.fillMaxWidth().height(82.dp).semantics {
                 contentDescription = "$barLabel 악보. $description"
@@ -189,7 +196,7 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
                         exercise.showsFillLabels(index) -> ""
                         else -> null
                     }
-                    if (cue != null) Text(cue.ifEmpty { " " }, style = MaterialTheme.typography.labelSmall)
+                    if (cue != null) Text(cue.ifEmpty { " " }, color = scoreInk, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
