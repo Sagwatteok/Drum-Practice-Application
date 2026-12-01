@@ -13,9 +13,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -25,15 +28,23 @@ import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
 
 @Composable
-fun IntroLessonGuide() {
-    Text("4/4 · 닫힌 하이햇 8분음표 · 킥 1·3박 · 스네어 2·4박")
+fun ExerciseGuide(exercise: PracticeExercise, compact: Boolean = false) {
+    val style = if (compact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+    when {
+        exercise.sticking != null -> Text(
+            if (compact) "R 오른손 · L 왼손 안내" else "R 오른손 · L 왼손 안내 · 채점 항목은 드럼과 타이밍입니다.",
+            style = style,
+        )
+        exercise.notation == ExerciseNotation.FILL -> Text("S 스네어 · T1 높은 탐 · T2 중간 탐 · F 플로어 탐", style = style)
+    }
 }
 
 @Composable
-fun IntroLessonScore(state: TransportState, showContext: Boolean) {
+fun ExerciseScore(state: TransportState, showContext: Boolean) {
     if (showContext) {
-        IntroLessonGuide()
-        Text(repeatDescription(state), style = MaterialTheme.typography.bodyMedium)
+        Text(state.exercise.objective)
+        ExerciseGuide(state.exercise)
+        Text("4/4 · ${repeatDescription(state)}", style = MaterialTheme.typography.bodyMedium)
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bars = state.plan.pattern.bars.indices
@@ -60,16 +71,24 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
     val beatBackground = colors.primaryContainer
     val cursor = colors.primary
     val notes = state.plan.pattern.bars[index]
+    val exercise = state.exercise
     val outline = when {
         activeStep != null -> cursor
         looped -> colors.secondary
         else -> colors.outlineVariant
     }
     val barLabel = "${index + 1}마디"
-    val description = notes.mapIndexed { step, drums ->
+    val description = notes.mapIndexedNotNull { step, drums ->
+        if (drums.isEmpty() && !exercise.showsRest(index, step)) return@mapIndexedNotNull null
         val beat = step / STEPS_PER_BEAT + 1
         val subdivision = if (step % STEPS_PER_BEAT == 0) "${beat}박" else "${beat}박의 앤드"
-        "$subdivision ${drums.joinToString("과 ") { it.label }}"
+        val sound = if (drums.isEmpty()) "8분쉼표" else drums.joinToString("과 ") { it.label }
+        val hand = when (exercise.sticking?.get(step)) {
+            'R' -> ", 오른손"
+            'L' -> ", 왼손"
+            else -> ""
+        }
+        "$subdivision $sound$hand"
     }.joinToString(", ")
 
     Column(
@@ -86,14 +105,15 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
             val gap = size.height * 0.11f
             val bottom = top + gap * 4
             val hihatY = top - gap * 0.55f
-            val snareY = top + gap * 1.5f
-            val kickY = top + gap * 3.5f
             val beamY = size.height * 0.07f
+            val lowerBeamY = size.height * 0.92f
             val stem = 1.4.dp.toPx()
             val cross = minOf(3.8.dp.toPx(), cell * 0.21f)
             val headWidth = minOf(10.dp.toPx(), cell * 0.48f)
             val headHeight = minOf(6.dp.toPx(), gap * 0.7f)
             fun x(step: Int) = cell * (step + 0.5f)
+            fun bodyEighth(step: Int) =
+                notes[step].singleOrNull { it != Drum.CLOSED_HI_HAT && exercise.isEighth(index, step, it) }
 
             if (activeBeat != null) {
                 drawRect(beatBackground, Offset(cell * activeBeat * STEPS_PER_BEAT, 0f),
@@ -115,32 +135,62 @@ private fun LessonMeasure(state: TransportState, index: Int, modifier: Modifier 
                     drawLine(ink, Offset(noteX - cross, hihatY - cross), Offset(noteX + cross, hihatY + cross), stem)
                     drawLine(ink, Offset(noteX - cross, hihatY + cross), Offset(noteX + cross, hihatY - cross), stem)
                     drawLine(ink, Offset(noteX + cross, hihatY), Offset(noteX + cross, beamY), stem)
-                    if (step % STEPS_PER_BEAT == 0 && Drum.CLOSED_HI_HAT in notes[step + 1]) {
+                    if (exercise.isEighth(index, step, Drum.CLOSED_HI_HAT) &&
+                        step % STEPS_PER_BEAT == 0 && Drum.CLOSED_HI_HAT in notes[step + 1]) {
                         drawLine(ink, Offset(noteX + cross, beamY), Offset(x(step + 1) + cross, beamY), 3.dp.toPx())
                     }
                 }
-                val drumY = when {
-                    Drum.SNARE in drums -> snareY
-                    Drum.KICK in drums -> kickY
-                    else -> null
+                if (exercise.showsRest(index, step)) {
+                    val restY = top + gap * 1.65f
+                    val restWidth = minOf(4.dp.toPx(), cell * 0.15f)
+                    drawCircle(ink, restWidth * 0.36f, Offset(noteX - restWidth * 0.6f, restY))
+                    val rest = Path().apply {
+                        moveTo(noteX - restWidth * 0.6f, restY)
+                        cubicTo(noteX - restWidth * 0.5f, restY + restWidth, noteX + restWidth * 0.7f,
+                            restY + restWidth * 0.35f, noteX + restWidth, restY - restWidth * 0.2f)
+                        lineTo(noteX - restWidth * 0.35f, restY + restWidth * 2f)
+                    }
+                    drawPath(rest, ink, style = Stroke(stem))
                 }
-                if (drumY != null) {
+                for (drum in drums) {
+                    if (drum == Drum.CLOSED_HI_HAT) continue
+                    val drumY = top + gap * checkNotNull(drum.staffOffset())
+                    val stemX = noteX - headWidth / 2
                     drawOval(ink, Offset(noteX - headWidth / 2, drumY - headHeight / 2),
                         Size(headWidth, headHeight))
-                    drawLine(ink, Offset(noteX - headWidth / 2, drumY),
-                        Offset(noteX - headWidth / 2, drumY + gap * 1.45f), stem)
+                    val eighth = exercise.isEighth(index, step, drum)
+                    val stemEnd = if (eighth) lowerBeamY else drumY + gap * 1.45f
+                    drawLine(ink, Offset(stemX, drumY), Offset(stemX, stemEnd), stem)
+                    if (eighth && bodyEighth(step xor 1) != null) {
+                        if (step % STEPS_PER_BEAT == 0) {
+                            drawLine(ink, Offset(stemX, stemEnd), Offset(x(step + 1) - headWidth / 2, stemEnd),
+                                strokeWidth = 3.dp.toPx())
+                        }
+                    } else if (eighth) {
+                        drawLine(ink, Offset(stemX, stemEnd), Offset(stemX + headWidth * 0.65f, stemEnd - gap * 0.65f),
+                            strokeWidth = 2.dp.toPx())
+                    }
                 }
             }
         }
         Row(Modifier.fillMaxWidth()) {
             repeat(STEPS_PER_BAR) { step ->
-                Text(
-                    if (step % STEPS_PER_BEAT == 0) (step / STEPS_PER_BEAT + 1).toString() else "&",
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                    color = if (activeBeat == step / STEPS_PER_BEAT) cursor else ink,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (step % STEPS_PER_BEAT == 0) (step / STEPS_PER_BEAT + 1).toString() else "&",
+                        textAlign = TextAlign.Center,
+                        color = if (activeBeat == step / STEPS_PER_BEAT) cursor else ink,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    val cue = when {
+                        exercise.sticking != null -> exercise.sticking[step].toString()
+                        exercise.showsFillLabels(index) && step >= 4 ->
+                            notes[step].singleOrNull()?.fillLabel() ?: "쉼"
+                        exercise.showsFillLabels(index) -> ""
+                        else -> null
+                    }
+                    if (cue != null) Text(cue.ifEmpty { " " }, style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }

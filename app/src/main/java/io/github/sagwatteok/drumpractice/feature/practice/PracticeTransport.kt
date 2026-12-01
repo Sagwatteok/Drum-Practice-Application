@@ -14,6 +14,7 @@ import io.github.sagwatteok.drumpractice.core.timing.PracticePlan
 import io.github.sagwatteok.drumpractice.core.timing.PracticePosition
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class TransportState(
-    val plan: PracticePlan = PracticePlan(60, introLesson),
+    val exercise: PracticeExercise = defaultExercise,
+    val plan: PracticePlan = PracticePlan(exercise.startBpm, exercise.pattern),
     val running: Boolean = false,
     val position: PracticePosition? = null,
     val clockSource: ClockSource? = null,
@@ -126,10 +128,45 @@ class PracticeTransport internal constructor(
     }
 
     fun stop() {
+        events.post(::stopOnWorker)
+    }
+
+    suspend fun stopForNavigation() {
+        val stopped = CompletableDeferred<Job?>()
         events.post {
-            val run = active ?: return@post
+            stopOnWorker()
+            stopped.complete(playback)
+        }
+        stopped.await()?.join()
+        player.awaitIdle()
+    }
+
+    private fun stopOnWorker() {
+        val run = active ?: return
+        playback?.cancel()
+        finish(run, "정지됨")
+    }
+
+    fun selectExercise(exercise: PracticeExercise) {
+        events.post {
+            if (state.value.exercise.id == exercise.id) return@post
             playback?.cancel()
-            finish(run, "정지됨")
+            active = null
+            intake.set(null)
+            displayedLoss = null
+            state.update {
+                it.copy(
+                    exercise = exercise,
+                    plan = PracticePlan(exercise.startBpm, exercise.pattern, repeat = it.plan.repeat),
+                    running = false,
+                    position = null,
+                    clockSource = null,
+                    output = null,
+                    scores = emptyMap(),
+                    message = "",
+                    inputLoss = InputLoss(),
+                )
+            }
         }
     }
 
