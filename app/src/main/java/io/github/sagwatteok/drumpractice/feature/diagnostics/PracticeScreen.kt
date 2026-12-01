@@ -55,7 +55,7 @@ import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeMockPads
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
-import io.github.sagwatteok.drumpractice.feature.practice.defaultExercise
+import io.github.sagwatteok.drumpractice.feature.practice.PracticeExercise
 import io.github.sagwatteok.drumpractice.feature.practice.repeatDescription
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
@@ -73,7 +73,7 @@ fun PracticeScreen(model: PracticeViewModel) {
     var libraryVisible by rememberSaveable { mutableStateOf(true) }
     var category by rememberSaveable { mutableStateOf(ExerciseCategory.GROOVES) }
     var libraryCategoryOpen by rememberSaveable { mutableStateOf(false) }
-    var hasSelection by rememberSaveable { mutableStateOf(false) }
+    var recentExercises by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var openingLibrary by rememberSaveable { mutableStateOf(false) }
     var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -85,6 +85,11 @@ fun PracticeScreen(model: PracticeViewModel) {
     var bpmText by rememberSaveable { mutableStateOf("120") }
     var pattern by rememberSaveable { mutableStateOf(MockPattern.ON_BEAT) }
 
+    fun openExercise(exercise: PracticeExercise) {
+        pendingExercise = exercise.id
+        model.selectExercise(exercise)
+    }
+
     LaunchedEffect(openingLibrary) {
         if (openingLibrary) {
             model.rhythm.stopForNavigation()
@@ -93,9 +98,11 @@ fun PracticeScreen(model: PracticeViewModel) {
         }
     }
     LaunchedEffect(pendingExercise, rhythm.exercise.id) {
-        if (pendingExercise == rhythm.exercise.id) {
+        if (pendingExercise != null && pendingExercise == rhythm.exercise.id) {
+            recentExercises = HashMap(recentExercises).apply {
+                put(rhythm.exercise.category.name, rhythm.exercise.id)
+            }
             libraryVisible = false
-            hasSelection = true
             pendingExercise = null
         }
     }
@@ -291,44 +298,36 @@ fun PracticeScreen(model: PracticeViewModel) {
                     3 -> {
                         if (libraryVisible) {
                             if (libraryCategoryOpen) {
+                                val exercises = practiceLibrary.filter { it.category == category }
+                                val recent = exercises.find { it.id == recentExercises[category.name] }
                                 item {
                                     Column {
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             TextButton({ libraryCategoryOpen = false }) { Text("카테고리") }
-                                            if (hasSelection) {
-                                                TextButton({ libraryVisible = false }, enabled = pendingExercise == null) {
-                                                    Text("현재 연습 보기")
+                                            if (recent != null) {
+                                                TextButton({ openExercise(recent) }, enabled = pendingExercise == null) {
+                                                    Text("이어하기 · ${recent.pattern.title}")
                                                 }
                                             }
                                         }
                                         Text(category.label, style = MaterialTheme.typography.titleLarge)
                                     }
                                 }
-                                items(practiceLibrary.filter { it.category == category }, key = { it.id }) { exercise ->
+                                items(exercises, key = { it.id }) { exercise ->
                                     ExerciseCard(
-                                        exercise, hasSelection && exercise.id == rhythm.exercise.id,
+                                        exercise, exercise.id == recent?.id,
                                         enabled = pendingExercise == null,
                                     ) {
-                                        pendingExercise = exercise.id
-                                        model.selectExercise(exercise)
+                                        openExercise(exercise)
                                     }
                                 }
                             } else {
                                 item {
                                     ExerciseCategoryPicker(
-                                        category = category,
-                                        current = rhythm.exercise.takeIf { hasSelection },
                                         enabled = pendingExercise == null,
                                         onSelect = {
                                             category = it
                                             libraryCategoryOpen = true
-                                        },
-                                        onContinue = {
-                                            if (hasSelection) libraryVisible = false
-                                            else {
-                                                pendingExercise = defaultExercise.id
-                                                model.selectExercise(defaultExercise)
-                                            }
                                         },
                                         onInputSettings = { tab = 2 },
                                     )

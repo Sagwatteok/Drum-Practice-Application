@@ -5,7 +5,7 @@ import io.github.sagwatteok.drumpractice.core.timing.PracticePattern
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 
 enum class ExerciseCategory(val label: String) {
-    GROOVES("기본 리듬"),
+    GROOVES("리듬"),
     SNARE("파라디들·스네어"),
     FILLS("필인"),
 }

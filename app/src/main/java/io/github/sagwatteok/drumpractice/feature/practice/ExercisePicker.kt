@@ -31,11 +31,8 @@ import io.github.sagwatteok.drumpractice.R
 
 @Composable
 fun ExerciseCategoryPicker(
-    category: ExerciseCategory,
-    current: PracticeExercise?,
     enabled: Boolean,
     onSelect: (ExerciseCategory) -> Unit,
-    onContinue: () -> Unit,
     onInputSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -48,34 +45,27 @@ fun ExerciseCategoryPicker(
             }
         }
         Column {
-            Text("오늘 연습할 리듬", style = type.headlineMedium)
+            Text("연습 선택", style = type.headlineMedium)
             Text("내장 연습 · 오프라인 가능", color = colors.onSurfaceVariant, style = type.bodySmall)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val primary = listOf(ExerciseCategory.GROOVES, ExerciseCategory.FILLS)
             if (maxWidth >= 580.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    for (option in ExerciseCategory.entries) {
-                        CategoryCard(option, option == category, enabled, { onSelect(option) }, Modifier.weight(1f))
+                    for (option in primary) {
+                        CategoryCard(option, enabled, { onSelect(option) }, Modifier.weight(1f))
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (option in ExerciseCategory.entries) {
-                        CategoryCard(option, option == category, enabled, { onSelect(option) })
+                    for (option in primary) {
+                        CategoryCard(option, enabled, { onSelect(option) })
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                current?.let { "현재 연습 · ${it.pattern.title}" } ?: "추천 · 기본 8비트",
-                Modifier.weight(1f),
-                color = colors.onSurfaceVariant,
-                style = type.labelLarge,
-            )
-            FilledTonalButton(onContinue, enabled = enabled, shape = RoundedCornerShape(12.dp)) {
-                Text(if (current == null) "기본 8비트 열기" else "현재 연습 보기")
-            }
+        FilledTonalButton({ onSelect(ExerciseCategory.SNARE) }, enabled = enabled, shape = RoundedCornerShape(12.dp)) {
+            Text(ExerciseCategory.SNARE.label)
         }
     }
 }
@@ -83,7 +73,6 @@ fun ExerciseCategoryPicker(
 @Composable
 private fun CategoryCard(
     category: ExerciseCategory,
-    current: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -100,11 +89,9 @@ private fun CategoryCard(
     Card(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().semantics { selected = current },
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (current) colors.secondaryContainer else colors.surfaceContainerLow,
-        ),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
