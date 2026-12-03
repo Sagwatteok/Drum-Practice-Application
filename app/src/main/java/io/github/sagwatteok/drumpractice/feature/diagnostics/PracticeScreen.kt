@@ -48,7 +48,7 @@ import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCard
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategory
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategoryPicker
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
-import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScore
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScoreAndKit
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
 import io.github.sagwatteok.drumpractice.feature.practice.LessonRangeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
@@ -345,7 +345,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                                             usbConnected = midi.active != null,
                                         )
                                     }
-                                    ExerciseScore(rhythm, showContext = !compactLesson, landscape = compactLesson)
+                                    ExerciseScoreAndKit(rhythm, landscape = compactLesson)
                                     if (compactLesson) {
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                             Text(repeatDescription(rhythm), style = MaterialTheme.typography.labelLarge)
