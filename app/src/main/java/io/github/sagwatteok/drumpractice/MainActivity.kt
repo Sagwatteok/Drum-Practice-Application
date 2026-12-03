@@ -36,6 +36,19 @@ private val practiceDarkColors = darkColorScheme(
     outlineVariant = Color(0xFF443852),
 )
 
+internal val landscapeLessonColors = practiceDarkColors.copy(
+    background = Color(0xFF191A1F),
+    surface = Color(0xFF191A1F),
+    surfaceContainerLow = Color(0xFF232429),
+    surfaceContainer = Color(0xFF232429),
+    surfaceContainerHigh = Color(0xFF2C2D33),
+    outline = Color(0xFF98999F),
+    outlineVariant = Color(0xFF45464D),
+    onBackground = Color(0xFFF4F3F1),
+    onSurface = Color(0xFFF4F3F1),
+    onSurfaceVariant = Color(0xFFC6C6CA),
+)
+
 private val practiceLightColors = lightColorScheme(
     primary = Color(0xFF624472),
     onPrimary = Color.White,

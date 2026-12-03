@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +39,7 @@ import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.scoring.HitSource
 import io.github.sagwatteok.drumpractice.core.scoring.Judgment
 import io.github.sagwatteok.drumpractice.core.scoring.PracticeScore
+import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
 
 @Composable
 fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
@@ -82,7 +83,10 @@ fun LessonPlayback(
     val status = when {
         position == null -> state.message.ifBlank { "연습 대기 중" }
         position.bar == null -> "카운트인 · ${position.beat}/4박"
-        else -> "현재 · ${position.bar + 1}마디 · ${position.beat}/4박"
+        else -> {
+            val subdivision = if (position.stepInBar % STEPS_PER_BEAT == 0) "" else " &"
+            "${position.bar + 1}번 마디 · ${position.beat}박$subdivision"
+        }
     }
     val positionText = "${state.plan.bpm} BPM · $status"
     val loss = state.inputLoss
@@ -104,42 +108,38 @@ fun LessonPlayback(
             }
             Column(Modifier.weight(1f)) {
                 Text(state.exercise.category.label, color = colors.onSurfaceVariant, style = type.labelMedium)
-                Text(state.plan.pattern.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = type.titleLarge)
+                Text(state.plan.pattern.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = type.headlineSmall, fontWeight = FontWeight.Bold)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.practice_usb), contentDescription = null,
-                    modifier = Modifier.size(11.6.dp, 13.6.dp), tint = colors.primary)
-                Text(if (usbConnected) "USB 연결됨" else "USB 미연결", color = colors.primary, style = type.labelMedium)
-            }
+            Text(if (usbConnected) "USB 연결됨" else "USB 미연결",
+                color = colors.onSurfaceVariant, style = type.labelMedium, fontWeight = FontWeight.SemiBold)
             Button(
                 onClick = if (state.running) stop else start,
                 enabled = !navigationPending,
-                modifier = Modifier.widthIn(min = 108.dp).heightIn(min = 48.dp),
+                modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Text(if (state.running) "정지" else "재생")
             }
         }
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 39.dp)
-                .background(colors.surfaceContainerLow, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("독립 연주", style = type.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.plan.bpm.toString(), fontFamily = FontFamily.Monospace, style = type.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                Text("BPM", color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace, style = type.labelSmall)
+            }
             StatusDivider()
-            Text("${state.plan.bpm} BPM", fontFamily = FontFamily.Monospace, style = type.labelLarge)
-            StatusDivider()
-            Text(status, Modifier.weight(1f), style = type.titleSmall)
+            Text(status, Modifier.weight(1f), style = type.titleMedium, fontWeight = FontWeight.Bold)
             if (state.running && position?.bar != null && warning == null) {
                 val source = if (usbConnected) HitSource.USB else HitSource.MOCK
                 state.scores[source]?.last?.let { last ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (last.judgment == Judgment.PERFECT) {
-                            Icon(painterResource(R.drawable.practice_check), contentDescription = null,
-                                modifier = Modifier.size(11.6.dp, 8.6.dp), tint = colors.primary)
-                        }
-                        Text("${source.label} · ${last.judgment.label}", color = colors.primary, style = type.labelMedium)
+                        Text("${source.label} · ${last.judgment.label}",
+                            color = colors.onSurfaceVariant, style = type.labelMedium)
                     }
                 }
             }

@@ -12,7 +12,7 @@ private val basicBeat = List(STEPS_PER_BAR) { step ->
     }
 }
 
-val introLesson = PracticePattern("입문 레슨 · 기본 8비트", listOf(basicBeat, basicBeat))
+val introLesson = PracticePattern("기본 8비트", listOf(basicBeat, basicBeat))
 
 fun barRangeLabel(bars: IntRange): String =
     if (bars.first == bars.last) "${bars.first + 1}마디" else "${bars.first + 1}–${bars.last + 1}마디"

@@ -1,11 +1,14 @@
 package io.github.sagwatteok.drumpractice.feature.diagnostics
 
+import android.app.Activity
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.midi.MidiKind
@@ -57,6 +63,7 @@ import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeExercise
 import io.github.sagwatteok.drumpractice.feature.practice.repeatDescription
+import io.github.sagwatteok.drumpractice.landscapeLessonColors
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
 private val otherPads = Drum.entries - primaryPads.toSet()
@@ -114,9 +121,12 @@ fun PracticeScreen(model: PracticeViewModel) {
         }
     }
 
-    Scaffold { insets ->
-        val compactLesson = tab == 3 && landscape
-        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
+    val compactLesson = tab == 3 && landscape
+    PracticeScaffold(compactLesson) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets)
+                .padding(horizontal = if (compactLesson) 20.dp else 16.dp),
+        ) {
             if (!compactLesson) {
                 Text("Drum Practice", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineMedium)
                 Text(midi.active?.name?.let { "MIDI 연결 · $it" } ?: midi.status)
@@ -134,7 +144,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                 }
             }
             if (compactLesson && !libraryVisible) {
-                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     LessonPlayback(
                         rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
                         openLibrary = { openingLibrary = true },
@@ -335,7 +345,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                             }
                         } else {
                             item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(if (compactLesson) 6.dp else 8.dp)) {
                                     if (!compactLesson) {
                                         Text(rhythm.plan.pattern.title, style = MaterialTheme.typography.headlineSmall)
                                         LessonPlayback(
@@ -348,7 +358,8 @@ fun PracticeScreen(model: PracticeViewModel) {
                                     ExerciseScoreAndKit(rhythm, landscape = compactLesson)
                                     if (compactLesson) {
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                            Text(repeatDescription(rhythm), style = MaterialTheme.typography.labelLarge)
+                                            Text(repeatDescription(rhythm), style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             ExerciseGuide(rhythm.exercise, compact = true)
                                         }
                                     }
@@ -396,6 +407,22 @@ fun PracticeScreen(model: PracticeViewModel) {
             },
             dismissButton = { TextButton({ editing = null }) { Text("취소") } },
         )
+    }
+}
+
+@Composable
+private fun PracticeScaffold(landscapeLesson: Boolean, content: @Composable (PaddingValues) -> Unit) {
+    val view = LocalView.current
+    val lightBars = !landscapeLesson && !isSystemInDarkTheme()
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
+    }
+    MaterialTheme(colorScheme = if (landscapeLesson) landscapeLessonColors else MaterialTheme.colorScheme) {
+        Scaffold(content = content)
     }
 }
 
