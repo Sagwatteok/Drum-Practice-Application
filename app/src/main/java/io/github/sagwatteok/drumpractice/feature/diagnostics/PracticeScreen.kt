@@ -1,11 +1,14 @@
 package io.github.sagwatteok.drumpractice.feature.diagnostics
 
+import android.app.Activity
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.midi.MidiKind
@@ -48,13 +54,16 @@ import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCard
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategory
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategoryPicker
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
-import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScore
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScoreAndKit
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
 import io.github.sagwatteok.drumpractice.feature.practice.LessonRangeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeMockPads
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
+import io.github.sagwatteok.drumpractice.feature.practice.PracticeExercise
+import io.github.sagwatteok.drumpractice.feature.practice.repeatDescription
+import io.github.sagwatteok.drumpractice.landscapeLessonColors
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
 private val otherPads = Drum.entries - primaryPads.toSet()
@@ -70,17 +79,23 @@ fun PracticeScreen(model: PracticeViewModel) {
     var tabBeforeLesson by rememberSaveable { mutableStateOf(0) }
     var libraryVisible by rememberSaveable { mutableStateOf(true) }
     var category by rememberSaveable { mutableStateOf(ExerciseCategory.GROOVES) }
-    var hasSelection by rememberSaveable { mutableStateOf(false) }
+    var libraryCategoryOpen by rememberSaveable { mutableStateOf(false) }
+    var recentExercises by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var openingLibrary by rememberSaveable { mutableStateOf(false) }
     var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
-    val compactLesson = tab == 3 && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val listState = key(tab, compactLesson, libraryVisible, category.takeIf { tab == 3 && libraryVisible }) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val listState = key(tab, landscape, libraryVisible, libraryCategoryOpen) {
         rememberLazyListState()
     }
     var preferredOutput by rememberSaveable { mutableStateOf<Int?>(null) }
     var editing by rememberSaveable { mutableStateOf<Drum?>(null) }
     var bpmText by rememberSaveable { mutableStateOf("120") }
     var pattern by rememberSaveable { mutableStateOf(MockPattern.ON_BEAT) }
+
+    fun openExercise(exercise: PracticeExercise) {
+        pendingExercise = exercise.id
+        model.selectExercise(exercise)
+    }
 
     LaunchedEffect(openingLibrary) {
         if (openingLibrary) {
@@ -90,9 +105,11 @@ fun PracticeScreen(model: PracticeViewModel) {
         }
     }
     LaunchedEffect(pendingExercise, rhythm.exercise.id) {
-        if (pendingExercise == rhythm.exercise.id) {
+        if (pendingExercise != null && pendingExercise == rhythm.exercise.id) {
+            recentExercises = HashMap(recentExercises).apply {
+                put(rhythm.exercise.category.name, rhythm.exercise.id)
+            }
             libraryVisible = false
-            hasSelection = true
             pendingExercise = null
         }
     }
@@ -104,26 +121,39 @@ fun PracticeScreen(model: PracticeViewModel) {
         }
     }
 
-    Scaffold { insets ->
-        Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
+    val compactLesson = tab == 3 && landscape
+    PracticeScaffold(compactLesson) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets)
+                .padding(horizontal = if (compactLesson) 20.dp else 16.dp),
+        ) {
             if (!compactLesson) {
                 Text("Drum Practice", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineMedium)
                 Text(midi.active?.name?.let { "MIDI 연결 · $it" } ?: midi.status)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
+                        FilterChip(tab == index, {
+                            if (index != 3 && tab == 3) model.rhythm.stop()
+                            if (index == 3 && tab != 3) {
+                                tabBeforeLesson = tab
+                                model.audio.stop()
+                            }
+                            tab = index
+                        }, label = { Text(title) })
+                    }
+                }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
-                    FilterChip(tab == index, {
-                        if (index != 3 && tab == 3) model.rhythm.stop()
-                        if (index == 3 && tab != 3) {
-                            tabBeforeLesson = tab
-                            model.audio.stop()
-                        }
-                        tab = index
-                    }, label = { Text(title) })
+            if (compactLesson && !libraryVisible) {
+                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LessonPlayback(
+                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
+                        openLibrary = { openingLibrary = true },
+                        compact = true, navigationPending = openingLibrary, usbConnected = midi.active != null,
+                    )
                 }
             }
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp),
@@ -277,40 +307,67 @@ fun PracticeScreen(model: PracticeViewModel) {
 
                     3 -> {
                         if (libraryVisible) {
-                            item {
-                                Panel("연습 선택") {
-                                    ExerciseCategoryPicker(category) { category = it }
-                                    if (hasSelection) {
-                                        TextButton(
-                                            { libraryVisible = false },
-                                            enabled = pendingExercise == null,
-                                        ) { Text("현재 연습 보기") }
+                            if (libraryCategoryOpen) {
+                                val exercises = practiceLibrary.filter { it.category == category }
+                                val recent = exercises.find { it.id == recentExercises[category.name] }
+                                item {
+                                    Column {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton({ libraryCategoryOpen = false }) { Text("카테고리") }
+                                            if (recent != null) {
+                                                TextButton({ openExercise(recent) }, enabled = pendingExercise == null) {
+                                                    Text("이어하기 · ${recent.pattern.title}")
+                                                }
+                                            }
+                                        }
+                                        Text(category.label, style = MaterialTheme.typography.titleLarge)
                                     }
                                 }
-                            }
-                            items(practiceLibrary.filter { it.category == category }, key = { it.id }) { exercise ->
-                                ExerciseCard(
-                                    exercise, hasSelection && exercise.id == rhythm.exercise.id,
-                                    enabled = pendingExercise == null,
-                                ) {
-                                    pendingExercise = exercise.id
-                                    model.selectExercise(exercise)
+                                items(exercises, key = { it.id }) { exercise ->
+                                    ExerciseCard(
+                                        exercise, exercise.id == recent?.id,
+                                        enabled = pendingExercise == null,
+                                    ) {
+                                        openExercise(exercise)
+                                    }
+                                }
+                            } else {
+                                item {
+                                    ExerciseCategoryPicker(
+                                        enabled = pendingExercise == null,
+                                        onSelect = {
+                                            category = it
+                                            libraryCategoryOpen = true
+                                        },
+                                        onInputSettings = { tab = 2 },
+                                    )
                                 }
                             }
                         } else {
                             item {
-                                Panel(if (compactLesson) null else rhythm.plan.pattern.title, compact = compactLesson) {
-                                    LessonPlayback(
-                                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
-                                        openLibrary = { openingLibrary = true },
-                                        compact = compactLesson, navigationPending = openingLibrary,
-                                    )
-                                    ExerciseScore(rhythm, showContext = !compactLesson)
+                                Column(verticalArrangement = Arrangement.spacedBy(if (compactLesson) 6.dp else 8.dp)) {
+                                    if (!compactLesson) {
+                                        Text(rhythm.plan.pattern.title, style = MaterialTheme.typography.headlineSmall)
+                                        LessonPlayback(
+                                            rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
+                                            openLibrary = { openingLibrary = true },
+                                            compact = false, navigationPending = openingLibrary,
+                                            usbConnected = midi.active != null,
+                                        )
+                                    }
+                                    ExerciseScoreAndKit(rhythm, landscape = compactLesson)
+                                    if (compactLesson) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            Text(repeatDescription(rhythm), style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            ExerciseGuide(rhythm.exercise, compact = true)
+                                        }
+                                    }
                                 }
                             }
                             item {
                                 Panel("재생 설정") {
-                                    if (compactLesson) ExerciseGuide(rhythm.exercise)
+                                    if (compactLesson) Text(rhythm.exercise.objective)
                                     LessonRangeSettings(rhythm, model.rhythm)
                                     MetronomeSettings(rhythm, model.rhythm)
                                 }
@@ -350,6 +407,22 @@ fun PracticeScreen(model: PracticeViewModel) {
             },
             dismissButton = { TextButton({ editing = null }) { Text("취소") } },
         )
+    }
+}
+
+@Composable
+private fun PracticeScaffold(landscapeLesson: Boolean, content: @Composable (PaddingValues) -> Unit) {
+    val view = LocalView.current
+    val lightBars = !landscapeLesson && !isSystemInDarkTheme()
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = lightBars
+            isAppearanceLightNavigationBars = lightBars
+        }
+    }
+    MaterialTheme(colorScheme = if (landscapeLesson) landscapeLessonColors else MaterialTheme.colorScheme) {
+        Scaffold(content = content)
     }
 }
 
