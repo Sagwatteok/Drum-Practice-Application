@@ -130,7 +130,7 @@ private fun LessonMeasure(
             }
         }
         Canvas(
-            Modifier.fillMaxWidth().height(if (sharedPaper) 110.dp else 82.dp).semantics {
+            Modifier.fillMaxWidth().height(if (sharedPaper) 86.dp else 82.dp).semantics {
                 contentDescription = "$barLabel 악보. $description"
             },
         ) {
