@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,99 +73,113 @@ fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
 }
 
 @Composable
-fun LessonPlayback(
+internal fun LandscapeLessonHeader(
     state: TransportState,
-    start: () -> Unit,
-    stop: () -> Unit,
-    openLibrary: () -> Unit,
-    compact: Boolean,
-    navigationPending: Boolean,
     usbConnected: Boolean,
+    navigationPending: Boolean,
+    openLibrary: () -> Unit,
+    openSettings: () -> Unit,
 ) {
-    val position = state.position
-    val status = when {
-        position == null -> state.message.ifBlank { "연습 대기 중" }
-        position.bar == null -> "카운트인 · ${position.beat}/4박"
-        else -> {
-            val subdivision = if (position.stepInBar % STEPS_PER_BEAT == 0) "" else " &"
-            "${position.bar + 1}번 마디 · ${position.beat}박$subdivision"
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilledTonalIconButton(openLibrary, enabled = !navigationPending, modifier = Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.practice_back), contentDescription = "연습 선택")
+        }
+        Text(state.exercise.pattern.title, Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold)
+        Text(if (usbConnected) "USB 연결됨" else "USB 미연결",
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(openSettings, enabled = !navigationPending, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("재생 설정")
         }
     }
-    val positionText = "${state.plan.bpm} BPM · $status"
+}
+
+@Composable
+internal fun LandscapeLessonStatus(state: TransportState, usbConnected: Boolean) {
+    val color = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    val source = if (usbConnected) HitSource.USB else HitSource.MOCK
+    val score = state.scores[source]
     val loss = state.inputLoss
-    val warning = if (loss.packets > 0) {
-        "신뢰도 저하 · 입력 패킷 ${loss.packets}개, 채점 타격 ${loss.noteOns}개 누락"
-    } else null
-    if (compact) {
-        val colors = MaterialTheme.colorScheme
-        val type = MaterialTheme.typography
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FilledTonalIconButton(openLibrary, modifier = Modifier.size(48.dp), enabled = !navigationPending,
-                shape = RoundedCornerShape(12.dp)) {
-                Icon(painterResource(R.drawable.practice_back), contentDescription = "연습 선택",
-                    modifier = Modifier.size(12.6.dp, 11.6.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(state.exercise.category.label, color = colors.onSurfaceVariant, style = type.labelMedium)
-                Text(state.plan.pattern.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = type.headlineSmall, fontWeight = FontWeight.Bold)
-            }
-            Text(if (usbConnected) "USB 연결됨" else "USB 미연결",
-                color = colors.onSurfaceVariant, style = type.labelMedium, fontWeight = FontWeight.SemiBold)
-            Button(
-                onClick = if (state.running) stop else start,
-                enabled = !navigationPending,
-                modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(if (state.running) "정지" else "재생")
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.plan.bpm.toString(), fontFamily = FontFamily.Monospace, style = type.titleLarge,
-                    fontWeight = FontWeight.Bold)
-                Text("BPM", color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace, style = type.labelSmall)
-            }
-            StatusDivider()
-            Text(status, Modifier.weight(1f), style = type.titleMedium, fontWeight = FontWeight.Bold)
-            if (state.running && position?.bar != null && warning == null) {
-                val source = if (usbConnected) HitSource.USB else HitSource.MOCK
-                state.scores[source]?.last?.let { last ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${source.label} · ${last.judgment.label}",
-                            color = colors.onSurfaceVariant, style = type.labelMedium)
-                    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .background(color.surfaceContainer, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(lessonPosition(state), style = type.titleSmall, fontWeight = FontWeight.Bold)
+            if (loss.packets > 0) {
+                Text("신뢰도 저하 · 입력 패킷 ${loss.packets}개, 채점 타격 ${loss.noteOns}개 누락",
+                    color = color.error, style = type.bodySmall)
+            } else {
+                score?.last?.let { last ->
+                    Text(listOfNotNull(last.drum?.label, last.offsetMs?.let { "%+.1f ms".format(it) }).joinToString(" · "),
+                        color = color.onSurfaceVariant, style = type.bodySmall)
                 }
             }
         }
-        if (warning != null) Text(warning, color = colors.error, style = type.bodySmall)
-    } else {
-        PlaybackButtons(state, start, stop, openLibrary, navigationPending)
-        Text(positionText, style = MaterialTheme.typography.titleMedium)
-        if (warning != null) {
-            Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        if (score?.last != null && loss.packets == 0L) {
+            Column(horizontalAlignment = Alignment.End) {
+                Text(score.last.judgment.label, color = color.primary, style = type.titleSmall)
+                Text("${source.label} · ${score.points}점", color = color.onSurfaceVariant, style = type.bodySmall)
+            }
         }
     }
 }
 
 @Composable
-private fun StatusDivider() {
-    androidx.compose.foundation.layout.Box(
-        Modifier.height(19.dp).width(1.dp).background(MaterialTheme.colorScheme.outlineVariant),
-    )
+internal fun LandscapeLessonControls(
+    state: TransportState,
+    setBpm: (Int) -> Unit,
+    start: () -> Unit,
+    stop: () -> Unit,
+    openSettings: () -> Unit,
+    navigationPending: Boolean,
+) {
+    val bpm = state.plan.bpm
+    val color = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.background(color.surfaceContainer, RoundedCornerShape(8.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton({ setBpm(bpm - 1) }, enabled = bpm > 40 && !navigationPending,
+                modifier = Modifier.size(48.dp)) { Text("−", Modifier.semantics { contentDescription = "BPM 줄이기" }) }
+            Text("$bpm BPM", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+            TextButton({ setBpm(bpm + 1) }, enabled = bpm < 240 && !navigationPending,
+                modifier = Modifier.size(48.dp)) { Text("+", Modifier.semantics { contentDescription = "BPM 늘리기" }) }
+        }
+        TextButton(openSettings, enabled = !navigationPending, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            Text(repeatDescription(state), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (state.running) {
+            FilledTonalButton(stop, modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 48.dp)) { Text("정지") }
+        } else {
+            Button(start, enabled = !navigationPending,
+                modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 48.dp)) { Text("재생") }
+        }
+    }
+}
+
+private fun lessonPosition(state: TransportState): String {
+    val position = state.position ?: return state.message.ifBlank { "연습 대기 중" }
+    val bar = position.bar ?: return "카운트인 · ${position.beat}/4박"
+    val subdivision = if (position.stepInBar % STEPS_PER_BEAT == 0) "" else " &"
+    return "${bar + 1}번 마디 · ${position.beat}박$subdivision"
 }
 
 @Composable
-private fun PlaybackButtons(
+fun LessonPlayback(
     state: TransportState,
     start: () -> Unit,
     stop: () -> Unit,
@@ -173,6 +190,12 @@ private fun PlaybackButtons(
         Button(start, enabled = !state.running && !navigationPending) { Text("재생") }
         OutlinedButton(stop, enabled = state.running) { Text("정지") }
         OutlinedButton(openLibrary, enabled = !navigationPending) { Text("연습 선택") }
+    }
+    Text("${state.plan.bpm} BPM · ${lessonPosition(state)}", style = MaterialTheme.typography.titleMedium)
+    val loss = state.inputLoss
+    if (loss.packets > 0) {
+        Text("신뢰도 저하 · 입력 패킷 ${loss.packets}개, 채점 타격 ${loss.noteOns}개 누락",
+            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

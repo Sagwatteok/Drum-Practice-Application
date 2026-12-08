@@ -64,21 +64,25 @@ private val kitParts = listOf(
     KitPart(R.drawable.kit_pedal, 76.5f, 81.7f, "킥", setOf(Drum.KICK)),
 )
 
-internal val landscapePracticePanelHeight = 204.dp
-
 @Composable
-internal fun ExerciseScoreAndKit(state: TransportState, landscape: Boolean) {
+internal fun ExerciseScoreAndKit(
+    state: TransportState,
+    landscape: Boolean,
+    status: @Composable () -> Unit = {},
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (landscape && maxWidth >= 564.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(0.77f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(0.65f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ExerciseScore(state, showContext = false, landscape = true)
+                    status()
                 }
-                PracticeKit(state, Modifier.weight(0.23f).heightIn(min = landscapePracticePanelHeight))
+                PracticeKit(state, Modifier.weight(0.35f).heightIn(min = 218.dp))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExerciseScore(state, showContext = !landscape, landscape = landscape)
+                status()
                 PracticeKit(state, Modifier.fillMaxWidth())
             }
         }
@@ -104,7 +108,10 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("칠 위치", style = type.titleSmall, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("드럼 가이드", style = type.titleSmall, fontWeight = FontWeight.Bold)
+            Text("악보 기준", color = colors.onSurfaceVariant, style = type.labelSmall)
+        }
         KitDiagram(targets)
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             HorizontalDivider(color = colors.outlineVariant)

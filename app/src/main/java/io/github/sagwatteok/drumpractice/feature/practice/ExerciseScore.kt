@@ -62,7 +62,7 @@ fun ExerciseScore(state: TransportState, showContext: Boolean, landscape: Boolea
         val bars = state.plan.pattern.bars.indices
         if (landscape || maxWidth >= 600.dp) {
             Column(
-                Modifier.fillMaxWidth().heightIn(min = landscapePracticePanelHeight)
+                Modifier.fillMaxWidth().heightIn(min = 164.dp)
                     .background(scorePaper, RoundedCornerShape(10.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

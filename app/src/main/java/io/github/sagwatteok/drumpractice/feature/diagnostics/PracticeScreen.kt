@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -56,14 +58,15 @@ import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategoryPicker
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScoreAndKit
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
+import io.github.sagwatteok.drumpractice.feature.practice.LandscapeLessonControls
+import io.github.sagwatteok.drumpractice.feature.practice.LandscapeLessonHeader
+import io.github.sagwatteok.drumpractice.feature.practice.LandscapeLessonStatus
 import io.github.sagwatteok.drumpractice.feature.practice.LessonRangeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.MetronomeSettings
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeMockPads
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeScores
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
 import io.github.sagwatteok.drumpractice.feature.practice.PracticeExercise
-import io.github.sagwatteok.drumpractice.feature.practice.repeatDescription
-import io.github.sagwatteok.drumpractice.landscapeLessonColors
 
 private val primaryPads = listOf(Drum.KICK, Drum.SNARE, Drum.CLOSED_HI_HAT)
 private val otherPads = Drum.entries - primaryPads.toSet()
@@ -82,6 +85,7 @@ fun PracticeScreen(model: PracticeViewModel) {
     var libraryCategoryOpen by rememberSaveable { mutableStateOf(false) }
     var recentExercises by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var openingLibrary by rememberSaveable { mutableStateOf(false) }
+    var playbackSettings by rememberSaveable { mutableStateOf(false) }
     var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val listState = key(tab, landscape, libraryVisible, libraryCategoryOpen) {
@@ -122,7 +126,7 @@ fun PracticeScreen(model: PracticeViewModel) {
     }
 
     val compactLesson = tab == 3 && landscape
-    PracticeScaffold(compactLesson) { insets ->
+    PracticeScaffold { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets)
                 .padding(horizontal = if (compactLesson) 20.dp else 16.dp),
@@ -144,13 +148,8 @@ fun PracticeScreen(model: PracticeViewModel) {
                 }
             }
             if (compactLesson && !libraryVisible) {
-                Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LessonPlayback(
-                        rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
-                        openLibrary = { openingLibrary = true },
-                        compact = true, navigationPending = openingLibrary, usbConnected = midi.active != null,
-                    )
-                }
+                LandscapeLessonHeader(rhythm, midi.active != null, openingLibrary,
+                    openLibrary = { openingLibrary = true }, openSettings = { playbackSettings = true })
             }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -351,23 +350,19 @@ fun PracticeScreen(model: PracticeViewModel) {
                                         LessonPlayback(
                                             rhythm, { model.startRhythm(preferredOutput) }, model.rhythm::stop,
                                             openLibrary = { openingLibrary = true },
-                                            compact = false, navigationPending = openingLibrary,
-                                            usbConnected = midi.active != null,
+                                            navigationPending = openingLibrary,
                                         )
                                     }
-                                    ExerciseScoreAndKit(rhythm, landscape = compactLesson)
+                                    ExerciseScoreAndKit(rhythm, landscape = compactLesson) {
+                                        if (compactLesson) LandscapeLessonStatus(rhythm, midi.active != null)
+                                    }
                                     if (compactLesson) {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                            Text(repeatDescription(rhythm), style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            ExerciseGuide(rhythm.exercise, compact = true)
-                                        }
+                                        ExerciseGuide(rhythm.exercise, compact = true)
                                     }
                                 }
                             }
-                            item {
+                            if (!compactLesson) item {
                                 Panel("재생 설정") {
-                                    if (compactLesson) Text(rhythm.exercise.objective)
                                     LessonRangeSettings(rhythm, model.rhythm)
                                     MetronomeSettings(rhythm, model.rhythm)
                                 }
@@ -388,7 +383,28 @@ fun PracticeScreen(model: PracticeViewModel) {
                     }
                 }
             }
+            if (compactLesson && !libraryVisible) {
+                LandscapeLessonControls(rhythm, model.rhythm::setBpm,
+                    start = { model.startRhythm(preferredOutput) }, stop = model.rhythm::stop,
+                    openSettings = { playbackSettings = true }, navigationPending = openingLibrary)
+            }
         }
+    }
+
+    if (playbackSettings && tab == 3 && !libraryVisible) {
+        AlertDialog(
+            onDismissRequest = { playbackSettings = false },
+            title = { Text("재생 설정") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(rhythm.exercise.objective)
+                    LessonRangeSettings(rhythm, model.rhythm)
+                    MetronomeSettings(rhythm, model.rhythm)
+                }
+            },
+            confirmButton = { TextButton({ playbackSettings = false }) { Text("닫기") } },
+        )
     }
 
     editing?.let { drum ->
@@ -411,9 +427,9 @@ fun PracticeScreen(model: PracticeViewModel) {
 }
 
 @Composable
-private fun PracticeScaffold(landscapeLesson: Boolean, content: @Composable (PaddingValues) -> Unit) {
+private fun PracticeScaffold(content: @Composable (PaddingValues) -> Unit) {
     val view = LocalView.current
-    val lightBars = !landscapeLesson && !isSystemInDarkTheme()
+    val lightBars = !isSystemInDarkTheme()
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
@@ -421,9 +437,7 @@ private fun PracticeScaffold(landscapeLesson: Boolean, content: @Composable (Pad
             isAppearanceLightNavigationBars = lightBars
         }
     }
-    MaterialTheme(colorScheme = if (landscapeLesson) landscapeLessonColors else MaterialTheme.colorScheme) {
-        Scaffold(content = content)
-    }
+    Scaffold(content = content)
 }
 
 private fun support(available: Boolean) = if (available) "지원" else "미지원"
