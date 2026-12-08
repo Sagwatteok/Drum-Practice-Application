@@ -75,8 +75,11 @@ class PracticeScorer(private val plan: PracticePlan) {
         val matchingTargets = if (drum == null) emptyList() else nearby
             .filter { drum in plan.expectedAt(it) }.map { Target(it, drum) }
         val eligible = matchingTargets.filterNot { it in ledger.matched }
-        // At most one target can be Perfect. Otherwise, preserve later targets for later hits.
+        // At most one target can be Perfect at supported tempos. On finer grids, overlapping
+        // windows cover more subdivisions, so favor the closest target after Perfect.
         val target = eligible.firstOrNull { abs(frame - plan.frameAtStep(it.step)) <= PERFECT_FRAMES }
+            ?: eligible.takeIf { plan.pattern.stepsPerBeat > 2 }
+                ?.minByOrNull { abs(frame - plan.frameAtStep(it.step)) }
             ?: eligible.firstOrNull()
         if (target != null) {
             val offset = frame - plan.frameAtStep(target.step)
@@ -99,7 +102,10 @@ class PracticeScorer(private val plan: PracticePlan) {
         val settledTime = if (finished) playedFrame else playedFrame - DELIVERY_GRACE_FRAMES
         for (ledger in ledgers.values) {
             var step = ledger.nextStep ?: continue
-            while (plan.endStep?.let { step >= it } != true && plan.frameAtStep(step) + WINDOW_FRAMES < settledTime) {
+            while (plan.endStep?.let { step >= it } != true) {
+                val frame = plan.frameAtStep(step)
+                val deadline = if (finished) frame else frame + WINDOW_FRAMES
+                if (deadline >= settledTime) break
                 for (drum in plan.expectedAt(step)) {
                     if (!ledger.matched.remove(Target(step, drum))) record(ledger, JudgedHit(Judgment.MISS, drum))
                 }

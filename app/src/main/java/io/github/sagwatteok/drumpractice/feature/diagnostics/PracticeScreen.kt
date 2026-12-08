@@ -69,6 +69,8 @@ import io.github.sagwatteok.drumpractice.core.midi.MidiKind
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCard
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategory
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategoryPicker
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseDifficultyMenu
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseDifficultySort
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseGuide
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseScoreAndKit
 import io.github.sagwatteok.drumpractice.feature.practice.LessonPlayback
@@ -97,6 +99,7 @@ fun PracticeScreen(model: PracticeViewModel) {
     var tabBeforeLesson by rememberSaveable { mutableStateOf(0) }
     var libraryVisible by rememberSaveable { mutableStateOf(true) }
     var category by rememberSaveable { mutableStateOf(ExerciseCategory.GROOVES) }
+    var difficultySort by rememberSaveable { mutableStateOf(ExerciseDifficultySort.INTERMEDIATE_FIRST) }
     var libraryCategoryOpen by rememberSaveable { mutableStateOf(false) }
     var recentExercises by rememberSaveable { mutableStateOf(hashMapOf<String, String>()) }
     var openingLibrary by rememberSaveable { mutableStateOf(false) }
@@ -372,23 +375,29 @@ fun PracticeScreen(model: PracticeViewModel) {
                                             category = category,
                                             recent = recent,
                                             enabled = pendingExercise == null,
-                                        onCategory = {
-                                            category = it
-                                            libraryCategoryOpen = true
-                                        },
-                                        onExercise = {
-                                            libraryCategoryOpen = true
-                                            openExercise(it)
-                                        },
+                                            difficultySort = difficultySort,
+                                            onDifficultySort = { difficultySort = it },
+                                            onCategory = {
+                                                category = it
+                                                libraryCategoryOpen = true
+                                            },
+                                            onExercise = {
+                                                libraryCategoryOpen = true
+                                                openExercise(it)
+                                            },
                                         )
                                     }
                                 } else if (libraryCategoryOpen) {
-                                    val exercises = practiceLibrary.filter { it.category == category }
+                                    val exercises = difficultySort.order(practiceLibrary.filter { it.category == category })
                                     val recent = exercises.find { it.id == recentExercises[category.name] }
                                     item {
                                         Column {
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 TextButton({ libraryCategoryOpen = false }) { Text("카테고리") }
+                                                ExerciseDifficultyMenu(
+                                                    difficultySort, pendingExercise == null,
+                                                    onSort = { difficultySort = it },
+                                                )
                                                 if (recent != null) {
                                                     TextButton({ openExercise(recent) }, enabled = pendingExercise == null) {
                                                         Text("이어하기 · ${recent.pattern.title}")

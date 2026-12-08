@@ -3,13 +3,21 @@ package io.github.sagwatteok.drumpractice.core.timing
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 
 const val PRACTICE_SAMPLE_RATE = 48_000
-const val STEPS_PER_BAR = 8
 const val STEPS_PER_BEAT = 2
+private const val BEATS_PER_BAR = 4
+const val STEPS_PER_BAR = BEATS_PER_BAR * STEPS_PER_BEAT
 private const val NANOS_PER_SECOND = 1_000_000_000.0
 
-data class PracticePattern(val title: String, val bars: List<List<Set<Drum>>>) {
+data class PracticePattern(
+    val title: String,
+    val bars: List<List<Set<Drum>>>,
+    val stepsPerBeat: Int = STEPS_PER_BEAT,
+) {
+    val stepsPerBar: Int get() = BEATS_PER_BAR * stepsPerBeat
+
     init {
-        require(bars.isNotEmpty() && bars.all { it.size == STEPS_PER_BAR })
+        require(stepsPerBeat in 2..4)
+        require(bars.isNotEmpty() && bars.all { it.size == stepsPerBar })
     }
 }
 
@@ -26,11 +34,11 @@ data class PracticePlan(
         require(firstBar in bars)
     }
 
-    private val stepsPerMinute = bpm.toLong() * STEPS_PER_BEAT
+    private val stepsPerMinute = bpm.toLong() * pattern.stepsPerBeat
     private val framesPerMinute = PRACTICE_SAMPLE_RATE * 60L
 
-    val firstPlayingStep = STEPS_PER_BAR.toLong()
-    val endStep: Long? = if (repeat) null else firstPlayingStep + (bars.last - firstBar + 1L) * STEPS_PER_BAR
+    val firstPlayingStep = pattern.stepsPerBar.toLong()
+    val endStep: Long? = if (repeat) null else firstPlayingStep + (bars.last - firstBar + 1L) * pattern.stepsPerBar
     val endFrame: Long? get() = endStep?.let(::frameAtStep)
 
     fun frameAtStep(step: Long): Long = Math.floorDiv(step * framesPerMinute, stepsPerMinute)
@@ -40,13 +48,13 @@ data class PracticePlan(
 
     fun positionAtStep(step: Long): PracticePosition? {
         if (step < 0 || endStep?.let { step >= it } == true) return null
-        val stepInBar = (step % STEPS_PER_BAR).toInt()
-        if (step < firstPlayingStep) return PracticePosition(null, stepInBar)
-        val elapsedBars = (step - firstPlayingStep) / STEPS_PER_BAR
+        val stepInBar = (step % pattern.stepsPerBar).toInt()
+        if (step < firstPlayingStep) return PracticePosition(null, stepInBar, pattern.stepsPerBeat)
+        val elapsedBars = (step - firstPlayingStep) / pattern.stepsPerBar
         val barsBeforeWrap = bars.last - firstBar + 1
         val bar = if (elapsedBars < barsBeforeWrap) firstBar + elapsedBars.toInt()
         else bars.first + ((elapsedBars - barsBeforeWrap) % (bars.last - bars.first + 1)).toInt()
-        return PracticePosition(bar, stepInBar)
+        return PracticePosition(bar, stepInBar, pattern.stepsPerBeat)
     }
 
     fun expectedAt(step: Long): Set<Drum> {
@@ -56,8 +64,22 @@ data class PracticePlan(
     }
 }
 
-data class PracticePosition(val bar: Int?, val stepInBar: Int) {
-    val beat: Int get() = stepInBar / STEPS_PER_BEAT + 1
+data class PracticePosition(val bar: Int?, val stepInBar: Int, val stepsPerBeat: Int = STEPS_PER_BEAT) {
+    val beat: Int get() = stepInBar / stepsPerBeat + 1
+    val subdivision: String? get() = when (stepsPerBeat) {
+        3 -> when (stepInBar % stepsPerBeat) {
+            1 -> "trip"
+            2 -> "let"
+            else -> null
+        }
+        4 -> when (stepInBar % stepsPerBeat) {
+            1 -> "e"
+            2 -> "&"
+            3 -> "a"
+            else -> null
+        }
+        else -> "&".takeIf { stepInBar % stepsPerBeat == 1 }
+    }
 }
 
 enum class ClockSource(val label: String) {

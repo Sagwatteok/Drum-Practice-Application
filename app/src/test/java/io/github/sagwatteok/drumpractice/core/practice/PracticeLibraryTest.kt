@@ -2,8 +2,8 @@ package io.github.sagwatteok.drumpractice.core.practice
 
 import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.timing.PracticePlan
-import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 import io.github.sagwatteok.drumpractice.feature.practice.ExerciseCategory
+import io.github.sagwatteok.drumpractice.feature.practice.ExerciseDifficulty
 import io.github.sagwatteok.drumpractice.feature.practice.defaultExercise
 import io.github.sagwatteok.drumpractice.feature.practice.introLesson
 import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
@@ -70,11 +70,36 @@ class PracticeLibraryTest {
             val plan = PracticePlan(exercise.startBpm, exercise.pattern)
             for ((bar, steps) in exercise.pattern.bars.withIndex()) {
                 for ((step, notes) in steps.withIndex()) {
-                    assertEquals(notes, plan.expectedAt(plan.firstPlayingStep + bar * STEPS_PER_BAR + step))
+                    assertEquals(notes, plan.expectedAt(plan.firstPlayingStep + bar * exercise.pattern.stepsPerBar + step))
                 }
             }
-            assertEquals(exercise.pattern.bars[0][0], plan.expectedAt(plan.firstPlayingStep + 2 * STEPS_PER_BAR))
+            assertEquals(exercise.pattern.bars[0][0],
+                plan.expectedAt(plan.firstPlayingStep + 2 * exercise.pattern.stepsPerBar))
         }
+    }
+
+    @Test fun newRhythmsAndFillsCarryTheirActualSubdivisionsAndVoices() {
+        val syncopation = exercise("sixteenth-syncopation")
+        assertEquals(84, syncopation.startBpm)
+        assertEquals(ExerciseDifficulty.INTERMEDIATE, syncopation.difficulty)
+        assertEquals(4, syncopation.pattern.stepsPerBeat)
+        assertEquals(listOf(0, 6, 11), syncopation.pattern.bars[0].indices
+            .filter { Drum.KICK in syncopation.pattern.bars[0][it] })
+        assertTrue(syncopation.pattern.bars[0].all { Drum.CLOSED_HI_HAT in it })
+
+        val ghost = exercise("ghost-note-groove")
+        assertTrue(ghost.isGhostSnare(0, 2))
+        assertFalse(ghost.isGhostSnare(0, 4))
+        assertTrue(Drum.SNARE in ghost.pattern.bars[1][10])
+
+        val shuffle = exercise("half-time-shuffle")
+        assertEquals(3, shuffle.pattern.stepsPerBeat)
+        assertEquals(listOf(6), shuffle.pattern.bars[0].indices.filter { Drum.SNARE in shuffle.pattern.bars[0][it] })
+
+        val rest = exercise("sixteenth-rest-fill")
+        assertTrue(rest.showsQuarterRest(0, 8))
+        assertTrue(rest.pattern.bars[0].subList(8, 12).all { it.isEmpty() })
+        assertEquals(setOf(Drum.CRASH, Drum.KICK), exercise("fill-to-groove").pattern.bars[1][0])
     }
 
     private fun exercise(id: String) = practiceLibrary.single { it.id == id }

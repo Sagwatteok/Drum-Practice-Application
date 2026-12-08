@@ -2,8 +2,6 @@ package io.github.sagwatteok.drumpractice.core.audio
 
 import io.github.sagwatteok.drumpractice.core.timing.PRACTICE_SAMPLE_RATE
 import io.github.sagwatteok.drumpractice.core.timing.PracticePlan
-import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
-import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -15,9 +13,9 @@ class PracticeClicks(private val plan: PracticePlan) {
         for (index in 0 until frameCount) {
             val frame = firstFrame + index
             val step = plan.stepAtFrame(frame)
-            val samples = if (step % STEPS_PER_BAR == 0L) accent else regular
+            val samples = if (step % plan.pattern.stepsPerBar == 0L) accent else regular
             val tickOffset = frame - plan.frameAtStep(step)
-            target[index] = if (step % STEPS_PER_BEAT == 0L && tickOffset in 0L until samples.size.toLong()) {
+            target[index] = if (step % plan.pattern.stepsPerBeat == 0L && tickOffset in 0L until samples.size.toLong()) {
                 samples[tickOffset.toInt()]
             } else 0
         }

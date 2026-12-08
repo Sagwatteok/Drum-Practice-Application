@@ -94,12 +94,14 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
     val type = MaterialTheme.typography
     val position = state.position
     val bar = position?.bar
+    val ghostSnare = bar != null && state.exercise.isGhostSnare(bar, position.stepInBar)
     val prompt = when {
         targets.isNotEmpty() -> targets.sortedWith(compareBy({ it != Drum.CLOSED_HI_HAT }, { it.ordinal }))
-            .joinToString(" + ") { it.label }
+            .joinToString(" + ") { if (it == Drum.SNARE && ghostSnare) "${it.label}(고스트)" else it.label }
         !state.running -> "재생하면 칠 위치가 표시됩니다"
         position == null || bar == null -> "카운트인"
-        state.exercise.showsRest(bar, position.stepInBar) -> "쉼"
+        state.exercise.showsRest(bar, position.stepInBar) ||
+            state.exercise.showsQuarterRest(bar, position.stepInBar - position.stepInBar % position.stepsPerBeat) -> "쉼"
         else -> "타격 없음"
     }
     Column(

@@ -42,7 +42,6 @@ import io.github.sagwatteok.drumpractice.core.midi.Drum
 import io.github.sagwatteok.drumpractice.core.scoring.HitSource
 import io.github.sagwatteok.drumpractice.core.scoring.Judgment
 import io.github.sagwatteok.drumpractice.core.scoring.PracticeScore
-import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BEAT
 
 @Composable
 fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
@@ -184,7 +183,7 @@ private fun lessonPosition(state: TransportState): String {
     val position = state.position ?: return state.message.ifBlank { "연습 대기 중" }
     val prefix = if (state.paused) "일시정지 · " else ""
     val bar = position.bar ?: return "${prefix}카운트인 · ${position.beat}/4박"
-    val subdivision = if (position.stepInBar % STEPS_PER_BEAT == 0) "" else " &"
+    val subdivision = position.subdivision?.let { " $it" }.orEmpty()
     return "$prefix${bar + 1}번 마디 · ${position.beat}박$subdivision"
 }
 
