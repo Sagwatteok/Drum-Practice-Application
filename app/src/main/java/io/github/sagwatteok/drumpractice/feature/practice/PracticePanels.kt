@@ -52,6 +52,7 @@ fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
         OutlinedTextField(
             value = bpmText,
             onValueChange = { bpmText = it.filter(Char::isDigit).take(3) },
+            enabled = !state.paused,
             label = { Text("BPM (40–240)") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -59,11 +60,12 @@ fun MetronomeSettings(state: TransportState, transport: PracticeTransport) {
         )
         OutlinedButton(
             onClick = { newBpm?.let(transport::setBpm) },
-            enabled = newBpm != null && newBpm != state.plan.bpm,
+            enabled = !state.paused && newBpm != null && newBpm != state.plan.bpm,
         ) { Text("BPM 적용") }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(selected = state.plan.repeat, onClick = { transport.setRepeat(!state.plan.repeat) },
+            enabled = !state.paused,
             label = { Text("반복") })
         FilterChip(selected = state.autoMock, onClick = { transport.setAutoMock(!state.autoMock) },
             enabled = !state.running, label = { Text("Mock 자동 타격") })
@@ -136,9 +138,10 @@ internal fun LandscapeLessonStatus(state: TransportState, usbConnected: Boolean)
 @Composable
 internal fun LandscapeLessonControls(
     state: TransportState,
-    setBpm: (Int) -> Unit,
+    adjustBpm: (Int) -> Unit,
     start: () -> Unit,
     stop: () -> Unit,
+    togglePause: () -> Unit,
     openSettings: () -> Unit,
     navigationPending: Boolean,
 ) {
@@ -153,17 +156,23 @@ internal fun LandscapeLessonControls(
             Modifier.background(color.surfaceContainer, RoundedCornerShape(8.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton({ setBpm(bpm - 1) }, enabled = bpm > 40 && !navigationPending,
+            TextButton({ adjustBpm(-1) }, enabled = bpm > 40 && !state.paused && !navigationPending,
                 modifier = Modifier.size(48.dp)) { Text("−", Modifier.semantics { contentDescription = "BPM 줄이기" }) }
             Text("$bpm BPM", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
-            TextButton({ setBpm(bpm + 1) }, enabled = bpm < 240 && !navigationPending,
+            TextButton({ adjustBpm(1) }, enabled = bpm < 240 && !state.paused && !navigationPending,
                 modifier = Modifier.size(48.dp)) { Text("+", Modifier.semantics { contentDescription = "BPM 늘리기" }) }
         }
         TextButton(openSettings, enabled = !navigationPending, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
             Text(repeatDescription(state), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (state.running) {
-            FilledTonalButton(stop, modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 48.dp)) { Text("정지") }
+            FilledTonalButton(stop, modifier = Modifier.widthIn(min = 80.dp).heightIn(min = 48.dp)) {
+                Text("정지")
+            }
+            Button(togglePause, enabled = !navigationPending,
+                modifier = Modifier.widthIn(min = 112.dp).heightIn(min = 48.dp)) {
+                Text(if (state.paused) "계속 연주" else "일시정지")
+            }
         } else {
             Button(start, enabled = !navigationPending,
                 modifier = Modifier.widthIn(min = 128.dp).heightIn(min = 48.dp)) { Text("재생") }
@@ -173,9 +182,10 @@ internal fun LandscapeLessonControls(
 
 private fun lessonPosition(state: TransportState): String {
     val position = state.position ?: return state.message.ifBlank { "연습 대기 중" }
-    val bar = position.bar ?: return "카운트인 · ${position.beat}/4박"
+    val prefix = if (state.paused) "일시정지 · " else ""
+    val bar = position.bar ?: return "${prefix}카운트인 · ${position.beat}/4박"
     val subdivision = if (position.stepInBar % STEPS_PER_BEAT == 0) "" else " &"
-    return "${bar + 1}번 마디 · ${position.beat}박$subdivision"
+    return "$prefix${bar + 1}번 마디 · ${position.beat}박$subdivision"
 }
 
 @Composable
@@ -185,9 +195,16 @@ fun LessonPlayback(
     stop: () -> Unit,
     openLibrary: () -> Unit,
     navigationPending: Boolean,
+    togglePause: () -> Unit,
 ) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(start, enabled = !state.running && !navigationPending) { Text("재생") }
+        Button(if (state.running) togglePause else start, enabled = !navigationPending) {
+            Text(when {
+                state.paused -> "계속 연주"
+                state.running -> "일시정지"
+                else -> "재생"
+            })
+        }
         OutlinedButton(stop, enabled = state.running) { Text("정지") }
         OutlinedButton(openLibrary, enabled = !navigationPending) { Text("연습 선택") }
     }
@@ -208,7 +225,7 @@ fun LessonRangeSettings(state: TransportState, transport: PracticeTransport) {
             FilterChip(
                 selected = plan.firstBar == bar,
                 onClick = { transport.setPlan(plan.copy(firstBar = bar)) },
-                enabled = bar in plan.bars,
+                enabled = !state.paused && bar in plan.bars,
                 label = { Text("${bar + 1}마디부터") },
             )
         }
@@ -219,6 +236,7 @@ fun LessonRangeSettings(state: TransportState, transport: PracticeTransport) {
             FilterChip(
                 selected = range == plan.bars,
                 onClick = { transport.setPlan(plan.copy(bars = range, firstBar = plan.firstBar.takeIf { it in range } ?: range.first)) },
+                enabled = !state.paused,
                 label = { Text(barRangeLabel(range)) },
             )
         }
