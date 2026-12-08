@@ -147,6 +147,9 @@ fun PracticeScreen(model: PracticeViewModel) {
 
     val compactLesson = tab == 3 && landscape
     val landscapeRail = wideLandscape && (tab != 3 || libraryVisible)
+    LaunchedEffect(tab, landscapeRail, detailedDiagnostics) {
+        if (tab == 0 && landscapeRail) listState.scrollToItem(0)
+    }
     fun selectTab(index: Int) {
         if (index != 3 && tab == 3) model.rhythm.stop()
         if (index == 3 && tab != 3) {
@@ -179,6 +182,9 @@ fun PracticeScreen(model: PracticeViewModel) {
                     LandscapeLessonHeader(rhythm, midi.active != null, openingLibrary,
                         openLibrary = { openingLibrary = true }, openSettings = { playbackSettings = true })
                 }
+                if (landscapeRail && tab == 0 && detailedDiagnostics) {
+                    TextButton({ detailedDiagnostics = false }) { Text("장비로") }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     state = listState,
@@ -207,9 +213,6 @@ fun PracticeScreen(model: PracticeViewModel) {
                                     )
                                 }
                             } else {
-                                if (landscapeRail && detailedDiagnostics) item {
-                                    TextButton({ detailedDiagnostics = false }) { Text("장비로") }
-                                }
                                 item {
                                     Panel("USB MIDI") {
                                         Text("USB 호스트 ${support(model.hostSupported)} · Android MIDI ${support(model.midiSupported)}")
