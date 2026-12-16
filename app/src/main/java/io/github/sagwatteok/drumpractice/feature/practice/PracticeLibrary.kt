@@ -1,6 +1,13 @@
 package io.github.sagwatteok.drumpractice.feature.practice
 
 import io.github.sagwatteok.drumpractice.core.midi.Drum
+import io.github.sagwatteok.drumpractice.core.notation.SCORE_BAR_TICKS
+import io.github.sagwatteok.drumpractice.core.notation.SCORE_PPQ
+import io.github.sagwatteok.drumpractice.core.notation.ScoreBar
+import io.github.sagwatteok.drumpractice.core.notation.ScoreNote
+import io.github.sagwatteok.drumpractice.core.notation.ScoreRest
+import io.github.sagwatteok.drumpractice.core.notation.ScoreValue
+import io.github.sagwatteok.drumpractice.core.notation.TickScore
 import io.github.sagwatteok.drumpractice.core.timing.PracticePattern
 import io.github.sagwatteok.drumpractice.core.timing.STEPS_PER_BAR
 
@@ -23,79 +30,126 @@ enum class ExerciseNotation {
 }
 
 data class PracticeExercise(
-    val id: String,
+    val score: TickScore,
     val category: ExerciseCategory,
-    val pattern: PracticePattern,
     val objective: String,
     val startBpm: Int,
     val notation: ExerciseNotation = ExerciseNotation.GROOVE,
     val sticking: String? = null,
     val difficulty: ExerciseDifficulty = ExerciseDifficulty.BEGINNER,
-    private val ghostSnareSteps: List<Set<Int>> = emptyList(),
 ) {
-    val drums: List<Drum> = Drum.entries.filter { drum -> pattern.bars.any { bar -> bar.any { drum in it } } }
+    val id: String get() = score.id
+    val pattern = PracticePattern.fromScore(score)
+    val drums: List<Drum> = Drum.entries.filter { drum -> score.bars.any { bar -> bar.notes.any { it.drum == drum } } }
 
     init {
-        require(startBpm in 40..240 && pattern.bars.size == 2)
-        require(drums.isNotEmpty() && drums.all { it.staffOffset() != null })
+        require(startBpm in 40..240 && score.bars.size == 2 && drums.isNotEmpty())
         require(sticking == null || sticking.length == pattern.stepsPerBar &&
             sticking.all { it == 'R' || it == 'L' } &&
             pattern.bars.flatten().all { it == setOf(Drum.SNARE) })
-        require(ghostSnareSteps.isEmpty() || ghostSnareSteps.size == pattern.bars.size &&
-            ghostSnareSteps.withIndex().all { (bar, steps) ->
-                steps.all { it in pattern.bars[bar].indices && Drum.SNARE in pattern.bars[bar][it] }
-            })
     }
 
     fun showsFillLabels(bar: Int): Boolean = notation == ExerciseNotation.FILL && bar == 1
 
     fun showsRest(bar: Int, step: Int): Boolean =
-        showsFillLabels(bar) && step >= 4 && pattern.bars[bar][step].isEmpty()
+        pattern.restAt(bar, step)?.durationTicks == ScoreValue.EIGHTH.ticks
 
     fun showsQuarterRest(bar: Int, step: Int): Boolean =
-        notation == ExerciseNotation.SIXTEENTH_FILL && bar == 0 && step == 2 * pattern.stepsPerBeat
+        pattern.restAt(bar, step)?.durationTicks == ScoreValue.QUARTER.ticks
 
-    fun isGhostSnare(bar: Int, step: Int): Boolean = ghostSnareSteps.getOrNull(bar)?.contains(step) == true
+    fun isGhostSnare(bar: Int, step: Int): Boolean =
+        pattern.notesAt(bar, step).any { it.drum == Drum.SNARE && it.ghost }
 
     fun isSixteenth(bar: Int, step: Int, drum: Drum): Boolean =
-        pattern.stepsPerBeat == 4 && drum in pattern.bars[bar][step] && when (notation) {
-            ExerciseNotation.SIXTEENTH_GROOVE -> drum == Drum.CLOSED_HI_HAT
-            ExerciseNotation.SIXTEENTH_FILL -> bar == 0
-            else -> false
-        }
+        pattern.notesAt(bar, step).any { it.drum == drum && it.durationTicks == ScoreValue.SIXTEENTH.ticks }
 
     fun isEighth(bar: Int, step: Int, drum: Drum): Boolean =
-        if (drum == Drum.CLOSED_HI_HAT) notation != ExerciseNotation.HI_HAT_QUARTERS &&
-            !isSixteenth(bar, step, drum)
-        else when (notation) {
-            ExerciseNotation.GROOVE, ExerciseNotation.HI_HAT_QUARTERS, ExerciseNotation.SIXTEENTH_GROOVE,
-            ExerciseNotation.SHUFFLE_GROOVE, ExerciseNotation.SIXTEENTH_FILL -> false
-            ExerciseNotation.KICK_EIGHTHS -> drum == Drum.KICK
-            ExerciseNotation.SNARE_EIGHTHS -> true
-            ExerciseNotation.FILL -> showsFillLabels(bar) && step >= 4
-            ExerciseNotation.GHOST_GROOVE -> drum == Drum.SNARE && isGhostSnare(bar, step)
-            ExerciseNotation.FILL_TO_GROOVE -> bar == 0
+        pattern.notesAt(bar, step).any {
+            it.drum == drum && (it.durationTicks == ScoreValue.EIGHTH.ticks ||
+                it.durationTicks == ScoreValue.TRIPLET_EIGHTH.ticks)
         }
 }
 
-val defaultExercise = PracticeExercise(
+private fun builtInExercise(
+    id: String,
+    category: ExerciseCategory,
+    arrangement: PracticePattern,
+    objective: String,
+    startBpm: Int,
+    notation: ExerciseNotation = ExerciseNotation.GROOVE,
+    sticking: String? = null,
+    difficulty: ExerciseDifficulty = ExerciseDifficulty.BEGINNER,
+    ghostSnareSteps: List<Set<Int>> = emptyList(),
+): PracticeExercise {
+    require(ghostSnareSteps.isEmpty() || ghostSnareSteps.size == arrangement.bars.size &&
+        ghostSnareSteps.withIndex().all { (bar, steps) ->
+            steps.all { it in arrangement.bars[bar].indices && Drum.SNARE in arrangement.bars[bar][it] }
+        })
+    val ticksPerStep = SCORE_PPQ / arrangement.stepsPerBeat
+    val bars = arrangement.bars.mapIndexed { index, cells ->
+        val start = index.toLong() * SCORE_BAR_TICKS
+        val notes = mutableListOf<ScoreNote>()
+        val rests = mutableListOf<ScoreRest>()
+        cells.forEachIndexed { step, drums ->
+            val tick = start + step * ticksPerStep
+            if (notation == ExerciseNotation.FILL && index == 1 && step >= 4 && drums.isEmpty()) {
+                rests += ScoreRest(tick, ScoreValue.EIGHTH.ticks)
+            }
+            if (notation == ExerciseNotation.SIXTEENTH_FILL && index == 0 && step == 2 * arrangement.stepsPerBeat) {
+                rests += ScoreRest(tick, ScoreValue.QUARTER.ticks)
+            }
+            for (drum in drums) {
+                val ghost = drum == Drum.SNARE && ghostSnareSteps.getOrNull(index)?.contains(step) == true
+                val value = builtInNoteValue(notation, index, step, drum, ghost)
+                notes += ScoreNote("$id/$index/$step/${drum.name.lowercase()}", tick, value.ticks, drum, ghost)
+            }
+        }
+        ScoreBar(index, start, SCORE_BAR_TICKS, notes, rests)
+    }
+    return PracticeExercise(
+        TickScore.create(id, arrangement.title, arrangement.stepsPerBeat, bars),
+        category, objective, startBpm, notation, sticking, difficulty,
+    )
+}
+
+private fun builtInNoteValue(
+    notation: ExerciseNotation,
+    bar: Int,
+    step: Int,
+    drum: Drum,
+    ghost: Boolean,
+): ScoreValue = when {
+    notation == ExerciseNotation.SIXTEENTH_FILL && bar == 0 -> ScoreValue.SIXTEENTH
+    notation == ExerciseNotation.SIXTEENTH_GROOVE && drum == Drum.CLOSED_HI_HAT -> ScoreValue.SIXTEENTH
+    notation == ExerciseNotation.SHUFFLE_GROOVE && (drum == Drum.CLOSED_HI_HAT || drum == Drum.KICK && step == 10) ->
+        ScoreValue.TRIPLET_EIGHTH
+    drum == Drum.CLOSED_HI_HAT && notation != ExerciseNotation.HI_HAT_QUARTERS -> ScoreValue.EIGHTH
+    notation == ExerciseNotation.KICK_EIGHTHS && drum == Drum.KICK ||
+        notation == ExerciseNotation.SNARE_EIGHTHS ||
+        notation == ExerciseNotation.FILL && bar == 1 && step >= 4 ||
+        notation == ExerciseNotation.FILL_TO_GROOVE && bar == 0 ||
+        notation == ExerciseNotation.GHOST_GROOVE && (ghost || drum == Drum.KICK && step == 14) -> ScoreValue.EIGHTH
+    else -> ScoreValue.QUARTER
+}
+
+val defaultExercise = builtInExercise(
     "basic-eight-beat",
     ExerciseCategory.GROOVES,
-    introLesson,
+    PracticePattern("기본 8비트", listOf(basicBeat, basicBeat)),
     "닫힌 하이햇 8분음표에 킥 1·3박과 스네어 2·4박을 맞춥니다.",
     startBpm = 60,
 )
 
-private val kickAndBar = introLesson.bars.first().mapIndexed { step, drums ->
+private val kickAndBar = basicBeat.mapIndexed { step, drums ->
     if (step == 3) drums + Drum.KICK else drums
 }
-private val hiHatQuarterBar = introLesson.bars.first().mapIndexed { step, drums ->
+private val hiHatQuarterBar = basicBeat.mapIndexed { step, drums ->
     if (step % 2 == 0) drums else emptySet()
 }
 private val snareEighths = List(STEPS_PER_BAR) { setOf(Drum.SNARE) }
 
 private fun fillPattern(name: String, ending: List<Set<Drum>>): PracticePattern {
-    val groove = introLesson.bars.first()
+    val groove = basicBeat
     return PracticePattern(name, listOf(groove, groove.take(4) + ending))
 }
 
@@ -116,7 +170,7 @@ private val restFillBar = drumBar(
     16, Drum.SNARE to (0..7).toList().plus(14), Drum.TOM_1 to listOf(12),
     Drum.TOM_2 to listOf(13), Drum.FLOOR_TOM to listOf(15),
 )
-private val grooveAfterRest = introLesson.bars.first().flatMap { listOf(it, emptySet()) }
+private val grooveAfterRest = basicBeat.flatMap { listOf(it, emptySet()) }
 private val snareTomTravelBar = drumBar(
     8, Drum.SNARE to listOf(0, 1, 2, 3, 6), Drum.TOM_1 to listOf(4),
     Drum.TOM_2 to listOf(5), Drum.FLOOR_TOM to listOf(7),
@@ -125,11 +179,11 @@ private val fillBeforeCrash = drumBar(
     8, Drum.SNARE to listOf(0, 1, 4), Drum.TOM_1 to listOf(2, 5),
     Drum.TOM_2 to listOf(3, 6), Drum.FLOOR_TOM to listOf(7),
 )
-private val grooveAfterCrash = listOf(setOf(Drum.CRASH, Drum.KICK)) + introLesson.bars.first().drop(1)
+private val grooveAfterCrash = listOf(setOf(Drum.CRASH, Drum.KICK)) + basicBeat.drop(1)
 
 val practiceLibrary: List<PracticeExercise> = listOf(
     defaultExercise,
-    PracticeExercise(
+    builtInExercise(
         "sixteenth-syncopation",
         ExerciseCategory.GROOVES,
         PracticePattern("16분 싱코페이션", listOf(syncopationBar, syncopationBar), stepsPerBeat = 4),
@@ -138,7 +192,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SIXTEENTH_GROOVE,
         difficulty = ExerciseDifficulty.INTERMEDIATE,
     ),
-    PracticeExercise(
+    builtInExercise(
         "ghost-note-groove",
         ExerciseCategory.GROOVES,
         PracticePattern("고스트 노트 그루브", listOf(ghostGrooveBar(listOf(0, 8)),
@@ -149,7 +203,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         difficulty = ExerciseDifficulty.UPPER_INTERMEDIATE,
         ghostSnareSteps = listOf(ghostSnareSteps, ghostSnareSteps),
     ),
-    PracticeExercise(
+    builtInExercise(
         "half-time-shuffle",
         ExerciseCategory.GROOVES,
         PracticePattern("하프타임 셔플", listOf(shuffleBar(listOf(0, 4, 8)),
@@ -159,7 +213,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SHUFFLE_GROOVE,
         difficulty = ExerciseDifficulty.UPPER_INTERMEDIATE,
     ),
-    PracticeExercise(
+    builtInExercise(
         "kick-on-the-and",
         ExerciseCategory.GROOVES,
         PracticePattern("킥 앤드", listOf(kickAndBar, kickAndBar)),
@@ -167,7 +221,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         startBpm = 55,
         notation = ExerciseNotation.KICK_EIGHTHS,
     ),
-    PracticeExercise(
+    builtInExercise(
         "hi-hat-quarter-notes",
         ExerciseCategory.GROOVES,
         PracticePattern("하이햇 4분", listOf(hiHatQuarterBar, hiHatQuarterBar)),
@@ -175,7 +229,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         startBpm = 55,
         notation = ExerciseNotation.HI_HAT_QUARTERS,
     ),
-    PracticeExercise(
+    builtInExercise(
         "snare-single-strokes",
         ExerciseCategory.SNARE,
         PracticePattern("스네어 싱글 스트로크 · 8분 연습", listOf(snareEighths, snareEighths)),
@@ -184,7 +238,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SNARE_EIGHTHS,
         sticking = "RLRLRLRL",
     ),
-    PracticeExercise(
+    builtInExercise(
         "single-paradiddle",
         ExerciseCategory.SNARE,
         PracticePattern("싱글 파라디들 · 8분 연습", listOf(snareEighths, snareEighths)),
@@ -193,7 +247,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SNARE_EIGHTHS,
         sticking = "RLRRLRLL",
     ),
-    PracticeExercise(
+    builtInExercise(
         "sixteenth-rest-fill",
         ExerciseCategory.FILLS,
         PracticePattern("쉼표가 있는 필인", listOf(restFillBar, grooveAfterRest), stepsPerBeat = 4),
@@ -202,7 +256,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SIXTEENTH_FILL,
         difficulty = ExerciseDifficulty.INTERMEDIATE,
     ),
-    PracticeExercise(
+    builtInExercise(
         "snare-tom-travel",
         ExerciseCategory.FILLS,
         PracticePattern("스네어 → 탐 이동", listOf(snareTomTravelBar, snareTomTravelBar)),
@@ -211,7 +265,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.SNARE_EIGHTHS,
         difficulty = ExerciseDifficulty.INTERMEDIATE,
     ),
-    PracticeExercise(
+    builtInExercise(
         "fill-to-groove",
         ExerciseCategory.FILLS,
         PracticePattern("필인에서 그루브로", listOf(fillBeforeCrash, grooveAfterCrash)),
@@ -220,7 +274,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         notation = ExerciseNotation.FILL_TO_GROOVE,
         difficulty = ExerciseDifficulty.UPPER_INTERMEDIATE,
     ),
-    PracticeExercise(
+    builtInExercise(
         "snare-to-high-tom",
         ExerciseCategory.FILLS,
         fillPattern("스네어에서 높은 탐", listOf(setOf(Drum.SNARE), setOf(Drum.SNARE), setOf(Drum.TOM_1), setOf(Drum.TOM_1))),
@@ -228,7 +282,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         startBpm = 55,
         notation = ExerciseNotation.FILL,
     ),
-    PracticeExercise(
+    builtInExercise(
         "snare-to-floor-tom",
         ExerciseCategory.FILLS,
         fillPattern("스네어에서 낮은 탐까지", listOf(setOf(Drum.SNARE), setOf(Drum.TOM_1), setOf(Drum.TOM_2), setOf(Drum.FLOOR_TOM))),
@@ -236,7 +290,7 @@ val practiceLibrary: List<PracticeExercise> = listOf(
         startBpm = 50,
         notation = ExerciseNotation.FILL,
     ),
-    PracticeExercise(
+    builtInExercise(
         "fill-with-rests",
         ExerciseCategory.FILLS,
         fillPattern("사이에 쉬는 탐 필인", listOf(setOf(Drum.SNARE), emptySet(), setOf(Drum.TOM_1), emptySet())),

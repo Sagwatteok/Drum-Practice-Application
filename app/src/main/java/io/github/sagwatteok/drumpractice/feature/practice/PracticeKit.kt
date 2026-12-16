@@ -34,8 +34,7 @@ import io.github.sagwatteok.drumpractice.core.midi.Drum
 
 internal fun TransportState.guideTargets(): Set<Drum> {
     val current = position ?: return emptySet()
-    val bar = current.bar ?: return emptySet()
-    return if (running) plan.pattern.bars[bar][current.stepInBar] else emptySet()
+    return if (running) plan.expectedAt(current) else emptySet()
 }
 
 private data class KitPart(
@@ -100,8 +99,7 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
             .joinToString(" + ") { if (it == Drum.SNARE && ghostSnare) "${it.label}(고스트)" else it.label }
         !state.running -> "재생하면 칠 위치가 표시됩니다"
         position == null || bar == null -> "카운트인"
-        state.exercise.showsRest(bar, position.stepInBar) ||
-            state.exercise.showsQuarterRest(bar, position.stepInBar - position.stepInBar % position.stepsPerBeat) -> "쉼"
+        state.plan.pattern.isRestingAt(bar, position.stepInBar) -> "쉼"
         else -> "타격 없음"
     }
     Column(
