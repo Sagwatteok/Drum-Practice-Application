@@ -391,10 +391,9 @@ private fun DrawScope.drawSubdivisionBeams(
             steps.forEach { step ->
                 val next = steps.firstOrNull { it > step }
                 val previous = steps.lastOrNull { it < step }
-                val connectsForward = next != null && next - step <= stepGap
                 val connectsBackward = previous != null && step - previous <= stepGap
                 val x = stemX(step)
-                if (connectsForward && next != null) {
+                if (next != null && next - step <= stepGap) {
                     drawLine(scoreInk, Offset(x, y), Offset(stemX(next), y), beamWidth)
                 } else if (!connectsBackward) {
                     val flagLength = cell * if (step == beat.last) -0.38f else 0.38f

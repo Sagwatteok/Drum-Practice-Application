@@ -106,8 +106,10 @@ fun PracticeScreen(model: PracticeViewModel) {
     var playbackSettings by rememberSaveable { mutableStateOf(false) }
     var detailedDiagnostics by rememberSaveable { mutableStateOf(false) }
     var pendingExercise by rememberSaveable { mutableStateOf<String?>(null) }
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val wideLandscape = landscape && LocalConfiguration.current.screenWidthDp >= 600
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+        configuration.screenWidthDp > configuration.screenHeightDp
+    val wideLandscape = landscape && configuration.screenWidthDp >= 600
     val listState = key(tab, landscape, libraryVisible, libraryCategoryOpen, detailedDiagnostics) {
         rememberLazyListState()
     }
@@ -148,10 +150,12 @@ fun PracticeScreen(model: PracticeViewModel) {
         detailedDiagnostics = false
     }
 
-    val compactLesson = tab == 3 && landscape
-    val landscapeRail = wideLandscape && (tab != 3 || libraryVisible)
-    LaunchedEffect(tab, landscapeRail, detailedDiagnostics) {
-        if (tab == 0 && landscapeRail) listState.scrollToItem(0)
+    val currentTab = tab
+    val showingLibrary = libraryVisible
+    val compactLesson = currentTab == 3 && !showingLibrary && landscape
+    val landscapeRail = wideLandscape && !compactLesson
+    LaunchedEffect(currentTab, landscapeRail, detailedDiagnostics) {
+        if (currentTab == 0 && landscapeRail) listState.scrollToItem(0)
     }
     fun selectTab(index: Int) {
         if (index != 3 && tab == 3) model.rhythm.stop()
@@ -166,7 +170,7 @@ fun PracticeScreen(model: PracticeViewModel) {
     PracticeScaffold { insets ->
         Row(Modifier.fillMaxSize().padding(insets)) {
             if (landscapeRail) {
-                PracticeLandscapeRail(tab, midi.active?.name, ::selectTab)
+                PracticeLandscapeRail(currentTab, midi.active?.name, ::selectTab)
             }
             Column(
                 Modifier.fillMaxHeight().weight(1f)
@@ -177,15 +181,15 @@ fun PracticeScreen(model: PracticeViewModel) {
                     Text(midi.active?.name?.let { "MIDI 연결 · $it" } ?: midi.status)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("연결 진단", "자유 연주", "매핑", "레슨").forEachIndexed { index, title ->
-                            FilterChip(tab == index, { selectTab(index) }, label = { Text(title) })
+                            FilterChip(currentTab == index, { selectTab(index) }, label = { Text(title) })
                         }
                     }
                 }
-                if (compactLesson && !libraryVisible) {
+                if (compactLesson) {
                     LandscapeLessonHeader(rhythm, midi.active != null, openingLibrary,
                         openLibrary = { openingLibrary = true }, openSettings = { playbackSettings = true })
                 }
-                if (landscapeRail && tab == 0 && detailedDiagnostics) {
+                if (landscapeRail && currentTab == 0 && detailedDiagnostics) {
                     TextButton({ detailedDiagnostics = false }) { Text("장비로") }
                 }
                 LazyColumn(
@@ -194,7 +198,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 20.dp),
                 ) {
-                    when (tab) {
+                    when (currentTab) {
                         0 -> {
                             if (landscapeRail && !detailedDiagnostics) {
                                 item {
@@ -367,7 +371,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                         }
 
                         3 -> {
-                            if (libraryVisible) {
+                            if (showingLibrary) {
                                 if (landscapeRail) {
                                     val recent = practiceLibrary.find { it.id == recentExercises[category.name] }
                                     item {
@@ -469,7 +473,7 @@ fun PracticeScreen(model: PracticeViewModel) {
                         }
                     }
                 }
-                if (compactLesson && !libraryVisible) {
+                if (compactLesson) {
                     LandscapeLessonControls(rhythm, model.rhythm::adjustBpm,
                         start = { model.startRhythm(preferredOutput) }, stop = model.rhythm::stop,
                         togglePause = model.rhythm::togglePause,
