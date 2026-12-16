@@ -15,7 +15,12 @@ enum class Judgment(val label: String) {
     PERFECT("Perfect"), GREAT("Great"), GOOD("Good"), BAD("Bad"),
     MISS("Miss"), WRONG_DRUM("다른 드럼"), EXTRA("추가 타격"),
 }
-data class JudgedHit(val judgment: Judgment, val drum: Drum?, val offsetMs: Double? = null)
+data class JudgedHit(
+    val judgment: Judgment,
+    val drum: Drum?,
+    val offsetMs: Double? = null,
+    val noteId: String? = null,
+)
 data class PracticeScore(val counts: Map<Judgment, Int> = emptyMap(), val last: JudgedHit? = null) {
     val points: Int get() = count(Judgment.PERFECT) * 100 + count(Judgment.GREAT) * 75 +
         count(Judgment.GOOD) * 50 + count(Judgment.BAD) * 25
@@ -24,7 +29,7 @@ data class PracticeScore(val counts: Map<Judgment, Int> = emptyMap(), val last: 
 }
 
 class PracticeScorer(private val plan: PracticePlan) {
-    private data class Target(val step: Long, val drum: Drum)
+    private data class Target(val step: Long, val drum: Drum, val noteId: String? = null)
     private class Ledger {
         var nextStep: Long? = null
         var acceptsFrom = 0L
@@ -34,6 +39,10 @@ class PracticeScorer(private val plan: PracticePlan) {
 
     private val ledgers = HitSource.entries.associateWith { Ledger() }
     private val firstPlayingFrame = plan.frameAtStep(plan.firstPlayingStep)
+
+    private fun targetsAt(step: Long): List<Target> =
+        if (plan.pattern.score == null) plan.expectedAt(step).map { Target(step, it) }
+        else plan.scoreNotesAt(step).map { Target(step, it.drum, it.id) }
 
     fun scores(): Map<HitSource, PracticeScore> = ledgers.mapValues { it.value.score }
 
@@ -72,8 +81,8 @@ class PracticeScorer(private val plan: PracticePlan) {
         val first = maxOf(plan.stepAtFrame(frame - WINDOW_FRAMES), nextStep)
         val last = plan.stepAtFrame(frame + WINDOW_FRAMES)
         val nearby = (first..last).filter { abs(frame - plan.frameAtStep(it)) <= WINDOW_FRAMES }
-        val matchingTargets = if (drum == null) emptyList() else nearby
-            .filter { drum in plan.expectedAt(it) }.map { Target(it, drum) }
+        val targets = nearby.flatMap(::targetsAt)
+        val matchingTargets = targets.filter { it.drum == drum }
         val eligible = matchingTargets.filterNot { it in ledger.matched }
         // At most one target can be Perfect at supported tempos. On finer grids, overlapping
         // windows cover more subdivisions, so favor the closest target after Perfect.
@@ -91,9 +100,9 @@ class PracticeScorer(private val plan: PracticePlan) {
                 magnitude <= 80 * FRAMES_PER_MILLISECOND -> Judgment.GOOD
                 else -> Judgment.BAD
             }
-            return record(ledger, JudgedHit(judgment, target.drum, offset.toDouble() / FRAMES_PER_MILLISECOND))
+            return record(ledger, JudgedHit(judgment, target.drum, offset.toDouble() / FRAMES_PER_MILLISECOND, target.noteId))
         }
-        val hasUnplayed = nearby.any { step -> plan.expectedAt(step).any { Target(step, it) !in ledger.matched } }
+        val hasUnplayed = targets.any { it !in ledger.matched }
         val judgment = if (matchingTargets.isEmpty() && hasUnplayed) Judgment.WRONG_DRUM else Judgment.EXTRA
         return record(ledger, JudgedHit(judgment, drum))
     }
@@ -106,8 +115,10 @@ class PracticeScorer(private val plan: PracticePlan) {
                 val frame = plan.frameAtStep(step)
                 val deadline = if (finished) frame else frame + WINDOW_FRAMES
                 if (deadline >= settledTime) break
-                for (drum in plan.expectedAt(step)) {
-                    if (!ledger.matched.remove(Target(step, drum))) record(ledger, JudgedHit(Judgment.MISS, drum))
+                for (target in targetsAt(step)) {
+                    if (!ledger.matched.remove(target)) {
+                        record(ledger, JudgedHit(Judgment.MISS, target.drum, noteId = target.noteId))
+                    }
                 }
                 step++
             }

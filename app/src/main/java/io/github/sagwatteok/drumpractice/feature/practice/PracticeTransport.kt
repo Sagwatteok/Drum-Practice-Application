@@ -217,7 +217,8 @@ class PracticeTransport internal constructor(
     }
 
     private fun applyPlan(plan: PracticePlan) {
-        if (state.value.paused || plan == state.value.plan) return
+        val current = state.value
+        if (current.paused || plan == current.plan || plan.pattern !== current.exercise.pattern) return
         state.update { it.copy(plan = plan, position = null) }
         if (active != null) startOnWorker(preferredDeviceId)
     }

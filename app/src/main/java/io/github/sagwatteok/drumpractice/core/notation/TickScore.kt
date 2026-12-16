@@ -114,7 +114,9 @@ private fun MutableList<ScoreIssue>.validateEvents(
             add(ScoreIssue(ScoreIssueCode.REST_LENGTH, index, rest.tick))
         } else if (validTick) {
             val restEnd = rest.tick + rest.durationTicks
-            if (rest.tick < lastRestEnd || bar.notes.any { it.tick in rest.tick until restEnd }) {
+            if (rest.tick < lastRestEnd || bar.notes.any {
+                it.tick in start until restEnd && it.durationTicks > rest.tick - it.tick
+            }) {
                 add(ScoreIssue(ScoreIssueCode.REST_OVERLAP, index, rest.tick))
             }
             lastRestEnd = maxOf(lastRestEnd, restEnd)

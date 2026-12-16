@@ -1,6 +1,10 @@
 package io.github.sagwatteok.drumpractice.core.timing
 
 import io.github.sagwatteok.drumpractice.core.midi.Drum
+import io.github.sagwatteok.drumpractice.core.notation.ScoreNote
+import io.github.sagwatteok.drumpractice.core.notation.ScoreRest
+import io.github.sagwatteok.drumpractice.core.notation.TickScore
+import java.util.Collections
 
 const val PRACTICE_SAMPLE_RATE = 48_000
 const val STEPS_PER_BEAT = 2
@@ -8,16 +12,52 @@ private const val BEATS_PER_BAR = 4
 const val STEPS_PER_BAR = BEATS_PER_BAR * STEPS_PER_BEAT
 private const val NANOS_PER_SECOND = 1_000_000_000.0
 
-data class PracticePattern(
+class PracticePattern private constructor(
     val title: String,
     val bars: List<List<Set<Drum>>>,
-    val stepsPerBeat: Int = STEPS_PER_BEAT,
+    val stepsPerBeat: Int,
+    val score: TickScore?,
+    private val notesByStep: List<Map<Int, List<ScoreNote>>>,
+    private val restsByStep: List<Map<Int, ScoreRest>>,
 ) {
+    constructor(title: String, bars: List<List<Set<Drum>>>, stepsPerBeat: Int = STEPS_PER_BEAT) :
+        this(title, freezeBars(bars), stepsPerBeat, null, emptyList(), emptyList())
+
     val stepsPerBar: Int get() = BEATS_PER_BAR * stepsPerBeat
 
     init {
         require(stepsPerBeat in 2..4)
         require(bars.isNotEmpty() && bars.all { it.size == stepsPerBar })
+    }
+
+    fun notesAt(bar: Int, step: Int): List<ScoreNote> = notesByStep.getOrNull(bar)?.get(step).orEmpty()
+
+    fun restAt(bar: Int, step: Int): ScoreRest? = restsByStep.getOrNull(bar)?.get(step)
+
+    fun isRestingAt(bar: Int, step: Int): Boolean {
+        val ticksPerStep = score?.ticksPerStep ?: return false
+        return restsByStep[bar].any { (start, rest) -> step in start until start + rest.durationTicks / ticksPerStep }
+    }
+
+    companion object {
+        fun fromScore(score: TickScore): PracticePattern {
+            val notes = score.bars.map { bar ->
+                bar.notes.groupBy { score.stepInBar(bar.index, it.tick) }
+                    .mapValues { Collections.unmodifiableList(it.value) }
+            }
+            val rests = score.bars.map { bar ->
+                bar.rests.associateBy { score.stepInBar(bar.index, it.tick) }
+            }
+            val bars = notes.map { bar ->
+                List(score.stepsPerBar) { step -> bar[step].orEmpty().mapTo(linkedSetOf()) { it.drum } }
+            }
+            return PracticePattern(score.title, freezeBars(bars), score.stepsPerBeat, score, notes, rests)
+        }
+
+        private fun freezeBars(bars: List<List<Set<Drum>>>): List<List<Set<Drum>>> =
+            Collections.unmodifiableList(bars.map { bar ->
+                Collections.unmodifiableList(bar.map { Collections.unmodifiableSet(LinkedHashSet(it)) })
+            })
     }
 }
 
@@ -59,8 +99,16 @@ data class PracticePlan(
 
     fun expectedAt(step: Long): Set<Drum> {
         val position = positionAtStep(step) ?: return emptySet()
-        val bar = position.bar ?: return emptySet()
-        return pattern.bars[bar][position.stepInBar]
+        return expectedAt(position)
+    }
+
+    fun expectedAt(position: PracticePosition): Set<Drum> =
+        position.bar?.let { pattern.bars[it][position.stepInBar] }.orEmpty()
+
+    fun scoreNotesAt(step: Long): List<ScoreNote> {
+        val position = positionAtStep(step) ?: return emptyList()
+        val bar = position.bar ?: return emptyList()
+        return pattern.notesAt(bar, position.stepInBar)
     }
 }
 
