@@ -33,7 +33,7 @@ class PracticeScorer(private val plan: PracticePlan) {
     private class Ledger {
         var nextStep: Long? = null
         var acceptsFrom = 0L
-        val matched = mutableSetOf<Target>()
+        val matched = mutableMapOf<Target, Long>()
         var score = PracticeScore()
     }
 
@@ -83,6 +83,9 @@ class PracticeScorer(private val plan: PracticePlan) {
         val nearby = (first..last).filter { abs(frame - plan.frameAtStep(it)) <= WINDOW_FRAMES }
         val targets = nearby.flatMap(::targetsAt)
         val matchingTargets = targets.filter { it.drum == drum }
+        if (matchingTargets.any { ledger.matched[it] == frame }) {
+            return record(ledger, JudgedHit(Judgment.EXTRA, drum))
+        }
         val eligible = matchingTargets.filterNot { it in ledger.matched }
         // At most one target can be Perfect at supported tempos. On finer grids, overlapping
         // windows cover more subdivisions, so favor the closest target after Perfect.
@@ -92,7 +95,7 @@ class PracticeScorer(private val plan: PracticePlan) {
             ?: eligible.firstOrNull()
         if (target != null) {
             val offset = frame - plan.frameAtStep(target.step)
-            ledger.matched += target
+            ledger.matched[target] = frame
             val magnitude = abs(offset)
             val judgment = when {
                 magnitude <= PERFECT_FRAMES -> Judgment.PERFECT
@@ -116,7 +119,7 @@ class PracticeScorer(private val plan: PracticePlan) {
                 val deadline = if (finished) frame else frame + WINDOW_FRAMES
                 if (deadline >= settledTime) break
                 for (target in targetsAt(step)) {
-                    if (!ledger.matched.remove(target)) {
+                    if (ledger.matched.remove(target) == null) {
                         record(ledger, JudgedHit(Judgment.MISS, target.drum, noteId = target.noteId))
                     }
                 }

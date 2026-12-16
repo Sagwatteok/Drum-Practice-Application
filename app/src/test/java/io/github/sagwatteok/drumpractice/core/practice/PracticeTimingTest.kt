@@ -9,6 +9,7 @@ import io.github.sagwatteok.drumpractice.core.timing.AudioFrameAnchor
 import io.github.sagwatteok.drumpractice.core.timing.ClockSource
 import io.github.sagwatteok.drumpractice.core.timing.PracticePattern
 import io.github.sagwatteok.drumpractice.core.timing.PracticePlan
+import io.github.sagwatteok.drumpractice.feature.practice.practiceLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -127,6 +128,34 @@ class PracticeTimingTest {
         scorer.resume(HitSource.MOCK, 0)
         scorer.advance(checkNotNull(dense.endFrame), finished = true)
         assertEquals(1, scorer.scores().getValue(HitSource.MOCK).count(Judgment.MISS))
+    }
+
+    @Test fun duplicateFrameDoesNotConsumeTheNextSixteenthTarget() {
+        val exercise = practiceLibrary.single { it.id == "sixteenth-syncopation" }
+        val dense = PracticePlan(240, exercise.pattern, bars = 0..0, repeat = false)
+        val scorer = PracticeScorer(dense)
+        val firstStep = dense.firstPlayingStep
+        val first = dense.frameAtStep(firstStep)
+        val second = dense.frameAtStep(firstStep + 1)
+
+        val firstHit = scorer.hit(HitSource.MOCK, Drum.CLOSED_HI_HAT, first)
+        assertEquals(Judgment.PERFECT, firstHit?.judgment)
+        assertEquals(Judgment.EXTRA, scorer.hit(HitSource.MOCK, Drum.CLOSED_HI_HAT, first)?.judgment)
+        val nextHit = scorer.hit(HitSource.MOCK, Drum.CLOSED_HI_HAT, second)
+        assertEquals(Judgment.PERFECT, nextHit?.judgment)
+        assertEquals(dense.scoreNotesAt(firstStep + 1).single().id, nextHit?.noteId)
+        assertEquals(Judgment.PERFECT, scorer.hit(HitSource.MOCK, Drum.KICK, first)?.judgment)
+        assertEquals(Judgment.PERFECT, scorer.hit(HitSource.USB, Drum.CLOSED_HI_HAT, first)?.judgment)
+        val mock = scorer.scores().getValue(HitSource.MOCK)
+        assertEquals(3, mock.count(Judgment.PERFECT))
+        assertEquals(1, mock.count(Judgment.EXTRA))
+        for (step in firstStep + 2 until checkNotNull(dense.endStep)) {
+            for (note in dense.scoreNotesAt(step)) {
+                assertEquals(Judgment.PERFECT, scorer.hit(HitSource.MOCK, note.drum, dense.frameAtStep(step))?.judgment)
+            }
+        }
+        scorer.advance(checkNotNull(dense.endFrame), finished = true)
+        assertEquals(0, scorer.scores().getValue(HitSource.MOCK).count(Judgment.MISS))
     }
 
     @Test fun frameAnchorConvertsEventTimeAndClampsToWrittenAudio() {
