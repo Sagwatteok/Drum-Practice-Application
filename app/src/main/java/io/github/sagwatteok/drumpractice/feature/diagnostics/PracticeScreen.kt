@@ -167,10 +167,10 @@ fun PracticeScreen(model: PracticeViewModel) {
         tab = index
     }
 
-    PracticeScaffold { insets ->
+    PracticeScaffold(currentTab, showingLibrary) { insets ->
         Row(Modifier.fillMaxSize().padding(insets)) {
             if (landscapeRail) {
-                PracticeLandscapeRail(currentTab, midi.active?.name, ::selectTab)
+                PracticeLandscapeRail(currentTab, midi.active?.name) { selectTab(it) }
             }
             Column(
                 Modifier.fillMaxHeight().weight(1f)
@@ -568,7 +568,11 @@ private fun PracticeLandscapeRail(tab: Int, deviceName: String?, onSelect: (Int)
 }
 
 @Composable
-private fun PracticeScaffold(content: @Composable (PaddingValues) -> Unit) {
+private fun PracticeScaffold(
+    destination: Int,
+    showingLibrary: Boolean,
+    content: @Composable (PaddingValues) -> Unit,
+) {
     val view = LocalView.current
     val lightBars = !isSystemInDarkTheme()
     SideEffect {
@@ -578,7 +582,9 @@ private fun PracticeScaffold(content: @Composable (PaddingValues) -> Unit) {
             isAppearanceLightNavigationBars = lightBars
         }
     }
-    Scaffold(content = content)
+    key(destination, showingLibrary) {
+        Scaffold(content = content)
+    }
 }
 
 private fun support(available: Boolean) = if (available) "지원" else "미지원"

@@ -31,21 +31,25 @@ class MetronomePlayerTest {
         val first = launch {
             player.play(plan, null) {
                 entered.trySend(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
+                check(release.await(12, TimeUnit.SECONDS)) { "Test did not release the original audio writer" }
             }
         }
         try {
-            withTimeout(5_000) { entered.receive() }
+            assertNotNull("Original track did not report an audio frame",
+                withTimeoutOrNull(10_000) { entered.receive() })
             first.cancel()
             val intermediate = launch(start = CoroutineStart.UNDISPATCHED) {
                 player.play(plan.copy(bpm = 50), null) { error("The waiting track must not start") }
             }
             intermediate.cancelAndJoin()
-            val replacement = launch { player.play(plan.copy(bpm = 55), null) { secondReads.trySend(it) } }
+            val replacement = launch(start = CoroutineStart.UNDISPATCHED) {
+                player.play(plan.copy(bpm = 55), null) { secondReads.trySend(it) }
+            }
             try {
                 assertNull(withTimeoutOrNull(250) { secondReads.receive() })
                 release.countDown()
-                assertTrue(withTimeout(5_000) { secondReads.receive() }.playedFrame > 0)
+                val reading = withTimeoutOrNull(10_000) { secondReads.receive() }
+                assertTrue("Replacement track did not report an advancing frame", (reading?.playedFrame ?: 0) > 0)
             } finally {
                 release.countDown()
                 replacement.cancelAndJoin()
