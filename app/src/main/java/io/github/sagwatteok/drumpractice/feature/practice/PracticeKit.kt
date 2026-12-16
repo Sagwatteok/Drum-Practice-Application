@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -50,7 +49,6 @@ private data class KitPart(
 
 // Offsets are in the coordinate system of the Figma kit background.
 private val kitParts = listOf(
-    KitPart(R.drawable.kit_background, 0f, 0f),
     KitPart(R.drawable.kit_stand, 13.3f, 26.4f),
     KitPart(R.drawable.kit_crash, 7.86f, 11.68f, "크래시", setOf(Drum.CRASH)),
     KitPart(R.drawable.kit_ride, 115.02f, 11.67f, "라이드", setOf(Drum.RIDE)),
@@ -64,21 +62,25 @@ private val kitParts = listOf(
     KitPart(R.drawable.kit_pedal, 76.5f, 81.7f, "킥", setOf(Drum.KICK)),
 )
 
-internal val landscapePracticePanelHeight = 204.dp
-
 @Composable
-internal fun ExerciseScoreAndKit(state: TransportState, landscape: Boolean) {
+internal fun ExerciseScoreAndKit(
+    state: TransportState,
+    landscape: Boolean,
+    status: @Composable () -> Unit = {},
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (landscape && maxWidth >= 564.dp) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(0.77f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(0.65f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ExerciseScore(state, showContext = false, landscape = true)
+                    status()
                 }
-                PracticeKit(state, Modifier.weight(0.23f).heightIn(min = landscapePracticePanelHeight))
+                PracticeKit(state, Modifier.weight(0.35f).heightIn(min = 218.dp))
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExerciseScore(state, showContext = !landscape, landscape = landscape)
+                status()
                 PracticeKit(state, Modifier.fillMaxWidth())
             }
         }
@@ -92,11 +94,14 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
     val type = MaterialTheme.typography
     val position = state.position
     val bar = position?.bar
+    val ghostSnare = bar != null && state.exercise.isGhostSnare(bar, position.stepInBar)
     val prompt = when {
         targets.isNotEmpty() -> targets.sortedWith(compareBy({ it != Drum.CLOSED_HI_HAT }, { it.ordinal }))
-            .joinToString(" + ") { it.label }
-        !state.running || position == null || bar == null -> "악보 기준"
-        state.exercise.showsRest(bar, position.stepInBar) -> "쉼"
+            .joinToString(" + ") { if (it == Drum.SNARE && ghostSnare) "${it.label}(고스트)" else it.label }
+        !state.running -> "재생하면 칠 위치가 표시됩니다"
+        position == null || bar == null -> "카운트인"
+        state.exercise.showsRest(bar, position.stepInBar) ||
+            state.exercise.showsQuarterRest(bar, position.stepInBar - position.stepInBar % position.stepsPerBeat) -> "쉼"
         else -> "타격 없음"
     }
     Column(
@@ -104,7 +109,10 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("칠 위치", style = type.titleSmall, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("드럼 가이드", style = type.titleSmall, fontWeight = FontWeight.Bold)
+            Text("악보 기준", color = colors.onSurfaceVariant, style = type.labelSmall)
+        }
         KitDiagram(targets)
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             HorizontalDivider(color = colors.outlineVariant)
@@ -120,6 +128,7 @@ private fun PracticeKit(state: TransportState, modifier: Modifier) {
 
 @Composable
 private fun KitDiagram(targets: Set<Drum>) {
+    val colors = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         val scale = (maxWidth / 174.8.dp).coerceAtMost(1f)
         val diagramWidth = 174.8.dp * scale
@@ -135,14 +144,15 @@ private fun KitDiagram(targets: Set<Drum>) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(painter, null, Modifier.size(width, height), contentScale = ContentScale.FillBounds,
-                        colorFilter = if (active && part.highlight == null) ColorFilter.tint(Color(0xFFCAB1D7)) else null)
+                        colorFilter = if (active && part.highlight == null) ColorFilter.tint(colors.primary) else null)
                     if (active) {
                         part.highlight?.let {
-                            Image(painterResource(it), null, Modifier.size(width, height))
+                            Image(painterResource(it), null, Modifier.size(width, height),
+                                colorFilter = ColorFilter.tint(colors.primary))
                         }
                         Text(
                             part.label,
-                            style = TextStyle(color = Color(0xFF26192E), fontSize = 9.sp * scale,
+                            style = TextStyle(color = colors.onPrimary, fontSize = 9.sp * scale,
                                 fontWeight = FontWeight.Bold, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                             softWrap = false,
                         )

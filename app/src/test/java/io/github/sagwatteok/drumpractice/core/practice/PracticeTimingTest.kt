@@ -100,6 +100,35 @@ class PracticeTimingTest {
         assertTrue(samples.maxOrNull()!! > regular)
     }
 
+    @Test fun sixteenthAndTripletPlansKeepQuarterNoteClicksAndWrapAtTheMeasure() {
+        for (subdivisions in 3..4) {
+            val steps = 4 * subdivisions
+            val notes = List<Set<Drum>>(steps) { setOf(Drum.CLOSED_HI_HAT) }
+            val dense = PracticePlan(137, PracticePattern("dense", listOf(notes, notes), subdivisions))
+            assertEquals(steps.toLong(), dense.firstPlayingStep)
+            assertEquals(plan.copy(bpm = 137).frameAtStep(8), dense.frameAtStep(dense.firstPlayingStep))
+            val clicks = PracticeClicks(dense)
+            val samples = ShortArray(100)
+            clicks.render(dense.frameAtStep(1), samples, samples.size)
+            assertTrue(samples.all { it == 0.toShort() })
+            clicks.render(dense.frameAtStep(subdivisions.toLong()), samples, samples.size)
+            assertTrue(samples.any { it != 0.toShort() })
+            assertEquals(4, dense.positionAtStep(steps.toLong() - 1)?.beat)
+            assertEquals(0, dense.positionAtStep(steps * 3L)?.bar)
+            val offbeat = dense.positionAtStep(dense.firstPlayingStep + 1)
+            assertEquals(if (subdivisions == 3) "trip" else "e", offbeat?.subdivision)
+        }
+    }
+
+    @Test fun endingAFiniteDensePlanSettlesItsLastTarget() {
+        val lastBar = List<Set<Drum>>(16) { if (it == 15) setOf(Drum.KICK) else emptySet() }
+        val dense = PracticePlan(240, PracticePattern("dense", listOf(lastBar), 4), repeat = false)
+        val scorer = PracticeScorer(dense)
+        scorer.resume(HitSource.MOCK, 0)
+        scorer.advance(checkNotNull(dense.endFrame), finished = true)
+        assertEquals(1, scorer.scores().getValue(HitSource.MOCK).count(Judgment.MISS))
+    }
+
     @Test fun frameAnchorConvertsEventTimeAndClampsToWrittenAudio() {
         val anchor = AudioFrameAnchor(48_000, 2_000_000_000, 60_000, ClockSource.AUDIO_TIMESTAMP)
         assertEquals(47_999L, anchor.frameAt(anchor.nanoTimeAt(47_999)))

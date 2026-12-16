@@ -1,6 +1,7 @@
 package io.github.sagwatteok.drumpractice.feature.practice
 
 import android.content.Context
+import io.github.sagwatteok.drumpractice.core.audio.MetronomePlaybackControl
 import io.github.sagwatteok.drumpractice.core.audio.MetronomePlayer
 import io.github.sagwatteok.drumpractice.core.audio.MetronomeReading
 import io.github.sagwatteok.drumpractice.core.midi.Drum
@@ -34,6 +35,7 @@ data class TransportState(
     val scores: Map<HitSource, PracticeScore> = emptyMap(),
     val message: String = "",
     val inputLoss: InputLoss = InputLoss(),
+    val paused: Boolean = false,
 )
 
 class PracticeTransport internal constructor(
@@ -46,7 +48,9 @@ class PracticeTransport internal constructor(
     private class Run(val id: Long, val plan: PracticePlan) {
         val scorer = PracticeScorer(plan)
         val loss = AttemptInputLoss()
+        val control = MetronomePlaybackControl()
         var anchor: AudioFrameAnchor? = null
+        var resumedAtNanos = Long.MIN_VALUE
         var lastPresentedFrame = 0L
         var nextMockStep = plan.firstPlayingStep
         var usbSession: Int? = null
@@ -93,18 +97,21 @@ class PracticeTransport internal constructor(
         intake.set(run.loss)
         observeConnection(observeUsb())
         state.update {
-            it.copy(running = true, position = null, clockSource = null, output = null,
+            it.copy(running = true, paused = false, position = null, clockSource = null, output = null,
                 scores = emptyMap(), message = "오디오 재생 준비 중", inputLoss = InputLoss())
         }
         playback = scope.launch(Dispatchers.Default) {
             try {
                 previous?.join()
-                player.play(run.plan, preferredDeviceId) { sample ->
+                player.play(run.plan, preferredDeviceId, run.control) { sample ->
                     val reading = Reading(run.id, sample, System.nanoTime())
-                    lastReading.getAndUpdate { if (it == null || it.id <= run.id) reading else it }
+                    lastReading.getAndUpdate {
+                        if (sample.playbackEpoch == run.control.snapshot().epoch &&
+                            (it == null || it.id <= run.id)) reading else it
+                    }
                     val observation = observeUsb()
                     events.offerProgress {
-                        if (active === run) {
+                        if (active === run && sample.playbackEpoch == run.control.snapshot().epoch) {
                             observeConnection(observation)
                             update(run, reading)
                         }
@@ -112,7 +119,9 @@ class PracticeTransport internal constructor(
                 }
                 events.post {
                     if (active === run) {
-                        capturedReading()?.takeIf { it.id == run.id }?.let { update(run, it) }
+                        capturedReading()?.takeIf {
+                            it.id == run.id && it.sample.playbackEpoch == run.control.snapshot().epoch
+                        }?.let { update(run, it) }
                         run.plan.endFrame?.let { run.scorer.advance(it, finished = true) }
                         finish(run, "연습 완료")
                     }
@@ -129,6 +138,19 @@ class PracticeTransport internal constructor(
 
     fun stop() {
         events.post(::stopOnWorker)
+    }
+
+    fun togglePause() {
+        events.post {
+            val run = active ?: return@post
+            val requested = run.control.togglePause()
+            lastReading.set(null)
+            run.anchor = null
+            intake.set(null)
+            state.update {
+                it.copy(paused = requested.paused, message = if (requested.paused) "일시정지" else "")
+            }
+        }
     }
 
     suspend fun stopForNavigation() {
@@ -159,6 +181,7 @@ class PracticeTransport internal constructor(
                     exercise = exercise,
                     plan = PracticePlan(exercise.startBpm, exercise.pattern, repeat = it.plan.repeat),
                     running = false,
+                    paused = false,
                     position = null,
                     clockSource = null,
                     output = null,
@@ -174,6 +197,13 @@ class PracticeTransport internal constructor(
         if (bpm in 40..240) events.post { applyPlan(state.value.plan.copy(bpm = bpm)) }
     }
 
+    fun adjustBpm(delta: Int) {
+        events.post {
+            val plan = state.value.plan
+            applyPlan(plan.copy(bpm = (plan.bpm + delta).coerceIn(40, 240)))
+        }
+    }
+
     fun setRepeat(enabled: Boolean) {
         events.post { applyPlan(state.value.plan.copy(repeat = enabled)) }
     }
@@ -187,7 +217,7 @@ class PracticeTransport internal constructor(
     }
 
     private fun applyPlan(plan: PracticePlan) {
-        if (plan == state.value.plan) return
+        if (state.value.paused || plan == state.value.plan) return
         state.update { it.copy(plan = plan, position = null) }
         if (active != null) startOnWorker(preferredDeviceId)
     }
@@ -198,7 +228,14 @@ class PracticeTransport internal constructor(
 
     internal fun hit(source: HitSource, event: DrumHitEvent, inputSession: Int?, reading: Reading?) {
         val run = active ?: return
-        val anchor = reading?.takeIf { it.id == run.id }?.sample?.anchor ?: run.anchor ?: return
+        val playback = run.control.snapshot()
+        if (playback.paused || (reading != null &&
+                (reading.id != run.id || reading.sample.playbackEpoch != playback.epoch))) return
+        val sample = reading?.sample
+        val anchor = sample?.anchor ?: run.anchor ?: return
+        val resumedAtNanos = sample?.resumedAtNanos ?: run.resumedAtNanos
+        if (event.receivedAtNanos < resumedAtNanos ||
+            (source == HitSource.USB && event.timestampNanos < resumedAtNanos)) return
         if (source == HitSource.USB && (inputSession == null || inputSession != run.usbSession)) return
         run.scorer.hit(source, event.drumType, anchor.frameAt(event.timestampNanos))
     }
@@ -214,6 +251,8 @@ class PracticeTransport internal constructor(
         val played = reading.anchor.frameAt(now).coerceAtMost(reading.playedFrame)
             .coerceAtLeast(run.lastPresentedFrame)
         run.anchor = reading.anchor
+        run.resumedAtNanos = reading.resumedAtNanos
+        intake.set(run.loss)
         run.lastPresentedFrame = played
         val step = run.plan.stepAtFrame(played)
         if (state.value.autoMock) {
@@ -238,7 +277,10 @@ class PracticeTransport internal constructor(
         active = null
         intake.set(null)
         val loss = run.loss.snapshot()
-        state.update { it.copy(running = false, position = null, scores = run.scorer.scores(), message = message, inputLoss = loss) }
+        state.update {
+            it.copy(running = false, paused = false, position = null, scores = run.scorer.scores(),
+                message = message, inputLoss = loss)
+        }
     }
 
     internal fun observeConnection(observation: UsbObservation) {
@@ -248,7 +290,7 @@ class PracticeTransport internal constructor(
         if (observation.session == run.usbSession) return
         run.scorer.disarm(HitSource.USB)
         run.usbSession = observation.session
-        val frame = run.anchor?.frameAt(observation.atNanos) ?: 0L
+        val frame = run.anchor?.frameAt(observation.atNanos) ?: run.lastPresentedFrame
         if (observation.session != null) run.scorer.resume(HitSource.USB, frame)
     }
 }

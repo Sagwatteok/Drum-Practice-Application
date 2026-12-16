@@ -44,6 +44,16 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MockMappingTest {
+    @Test fun queuedBpmAdjustmentsAccumulateWithinBounds() = withPractice { practice, _ ->
+        val transport = practice.rhythm
+        onMain {
+            transport.setBpm(237)
+            repeat(5) { transport.adjustBpm(1) }
+            transport.adjustBpm(-1)
+        }
+        awaitLesson(practice) { it.plan.bpm == 239 }
+    }
+
     @Test fun changingExercisesClearsThePreviousAttemptAndWaitsForExplicitPlay() = withPractice { practice, _ ->
         val transport = practice.rhythm
         onMain {

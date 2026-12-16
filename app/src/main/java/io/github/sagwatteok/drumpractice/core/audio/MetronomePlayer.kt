@@ -10,6 +10,7 @@ import io.github.sagwatteok.drumpractice.core.timing.AudioFrameAnchor
 import io.github.sagwatteok.drumpractice.core.timing.ClockSource
 import io.github.sagwatteok.drumpractice.core.timing.PRACTICE_SAMPLE_RATE
 import io.github.sagwatteok.drumpractice.core.timing.PracticePlan
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -22,7 +23,23 @@ private const val POLL_NANOS = 20_000_000L
 private const val TIMESTAMP_MAX_AGE_NANOS = 120_000_000L
 private const val STARTUP_TIMEOUT_NANOS = 3_000_000_000L
 
-data class MetronomeReading(val anchor: AudioFrameAnchor, val playedFrame: Long, val routeName: String?)
+data class MetronomeReading(
+    val anchor: AudioFrameAnchor,
+    val playedFrame: Long,
+    val routeName: String?,
+    internal val playbackEpoch: Long = 0,
+    internal val resumedAtNanos: Long = Long.MIN_VALUE,
+)
+
+internal class MetronomePlaybackControl {
+    data class State(val epoch: Long = 0, val paused: Boolean = false)
+
+    private val state = AtomicReference(State())
+
+    fun snapshot(): State = state.get()
+
+    fun togglePause(): State = state.updateAndGet { State(it.epoch + 1, !it.paused) }
+}
 
 class MetronomePlayer(context: Context) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -30,13 +47,21 @@ class MetronomePlayer(context: Context) {
 
     /** Stream frames off the UI thread. The callback must not block the audio writer. */
     suspend fun play(plan: PracticePlan, preferredDeviceId: Int?, onReading: (MetronomeReading) -> Unit) =
-        streamLock.withLock { playStream(plan, preferredDeviceId, onReading) }
+        play(plan, preferredDeviceId, MetronomePlaybackControl(), onReading)
+
+    internal suspend fun play(
+        plan: PracticePlan,
+        preferredDeviceId: Int?,
+        control: MetronomePlaybackControl,
+        onReading: (MetronomeReading) -> Unit,
+    ) = streamLock.withLock { playStream(plan, preferredDeviceId, control, onReading) }
 
     internal suspend fun awaitIdle() = streamLock.withLock { Unit }
 
     private suspend fun playStream(
         plan: PracticePlan,
         preferredDeviceId: Int?,
+        control: MetronomePlaybackControl,
         onReading: (MetronomeReading) -> Unit,
     ) =
         withContext(Dispatchers.IO) {
@@ -58,7 +83,8 @@ class MetronomePlayer(context: Context) {
                 val initialFrames = minOf(track.bufferSizeInFrames, CHUNK_FRAMES)
                 clicks.render(0, buffer, initialFrames)
                 written += write(track, buffer, 0, initialFrames)
-                track.play()
+                var playback = control.snapshot()
+                if (!playback.paused) track.play()
                 val started = System.nanoTime()
 
                 var pendingCount = 0
@@ -68,8 +94,25 @@ class MetronomePlayer(context: Context) {
                 var lastProgress = started
                 var wrappedFrames = 0L
                 var previousRouteId: Int? = null
+                var resumedAtNanos = if (playback.epoch == 0L) Long.MIN_VALUE else started
                 while (isActive) {
                     val now = System.nanoTime()
+                    val requested = control.snapshot()
+                    if (requested != playback) {
+                        if (requested.paused) {
+                            track.pause()
+                        } else {
+                            if (playback.paused) track.play()
+                            resumedAtNanos = System.nanoTime()
+                            lastProgress = resumedAtNanos
+                            lastPoll = resumedAtNanos - POLL_NANOS
+                        }
+                        playback = requested
+                    }
+                    if (playback.paused) {
+                        delay(5)
+                        continue
+                    }
                     if (now - lastPoll >= POLL_NANOS) {
                         lastPoll = now
                         val route = track.routedDevice
@@ -88,13 +131,15 @@ class MetronomePlayer(context: Context) {
                         if (head > 0) {
                             val anchor = if (track.getTimestamp(timestamp) &&
                                 timestamp.framePosition in 0..written &&
-                                timestamp.nanoTime > 0 &&
+                                timestamp.nanoTime > 0 && timestamp.nanoTime >= resumedAtNanos &&
                                 now - timestamp.nanoTime in 0..TIMESTAMP_MAX_AGE_NANOS) {
                                 AudioFrameAnchor(timestamp.framePosition, timestamp.nanoTime, written, ClockSource.AUDIO_TIMESTAMP)
                             } else {
                                 AudioFrameAnchor(head, now, written, ClockSource.PLAYBACK_HEAD)
                             }
-                            onReading(MetronomeReading(anchor, head, route?.productName?.toString()))
+                            onReading(MetronomeReading(
+                                anchor, head, route?.productName?.toString(), playback.epoch, resumedAtNanos,
+                            ))
                         }
                         if (endFrame != null && head >= endFrame) break
                         check(now - lastProgress < STARTUP_TIMEOUT_NANOS) { "AudioTrack 재생 프레임을 읽을 수 없습니다" }
